@@ -216,6 +216,7 @@ private fun RestoreScreen(vm: AppViewModel, onCancel: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     working = true
+                    error = null
                     scope.launch {
                         val read = vm.model.readBackup(file!!, passphrase.toByteArray())
                         working = false
