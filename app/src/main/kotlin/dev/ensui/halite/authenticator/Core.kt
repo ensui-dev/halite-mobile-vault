@@ -1,0 +1,81 @@
+package dev.ensui.halite.authenticator
+
+import dev.ensui.halite.core.AccountInfo
+import dev.ensui.halite.core.BackupNeed
+import dev.ensui.halite.core.CodeInfo
+import dev.ensui.halite.core.Vault
+import dev.ensui.halite.core.VaultStore
+
+/**
+ * What the app needs from the Rust core (halite-core-android), behind small interfaces so
+ * the app's logic is tested without the native library. [CoreStore] and [CoreVault] are the
+ * real ones.
+ */
+interface Store {
+    fun exists(): Boolean
+    fun wrappedKey(): ByteArray
+    fun newDataKey(): ByteArray
+    fun create(dataKey: ByteArray, wrappedKey: ByteArray): OpenVault
+    fun open(dataKey: ByteArray): OpenVault
+
+    /** Reads a backup (slow: Argon2id) and returns its account count, kept for [createRestored]. */
+    fun readBackup(file: ByteArray, passphrase: ByteArray): Int
+    fun createRestored(dataKey: ByteArray, wrappedKey: ByteArray): OpenVault
+    fun delete()
+}
+
+/** An unlocked vault. */
+interface OpenVault {
+    fun accounts(query: String): List<AccountInfo>
+    fun codes(unixTime: Long): List<CodeInfo>
+    fun addLink(link: ByteArray): Long
+    fun addFromFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int): Long?
+    fun edit(id: Long, issuer: String, account: String)
+    fun remove(id: Long)
+    fun backupNeed(): BackupNeed
+    fun backup(passphrase: ByteArray): ByteArray
+    fun backupDone()
+    fun lock()
+}
+
+class CoreStore(dir: String) : Store {
+    private val store = VaultStore(dir)
+    private var restored: dev.ensui.halite.core.BackupContents? = null
+
+    override fun exists() = store.exists()
+    override fun wrappedKey() = store.wrappedKey()
+    override fun newDataKey() = dev.ensui.halite.core.newDataKey()
+    override fun create(dataKey: ByteArray, wrappedKey: ByteArray): OpenVault = CoreVault(store.create(dataKey, wrappedKey))
+    override fun open(dataKey: ByteArray): OpenVault = CoreVault(store.open(dataKey))
+
+    override fun readBackup(file: ByteArray, passphrase: ByteArray): Int {
+        val contents = dev.ensui.halite.core.openBackup(file, passphrase)
+        restored = contents
+        return contents.count().toInt()
+    }
+
+    override fun createRestored(dataKey: ByteArray, wrappedKey: ByteArray): OpenVault {
+        val contents = restored ?: error("No backup was read.")
+        restored = null
+        return CoreVault(store.createRestored(dataKey, wrappedKey, contents))
+    }
+
+    override fun delete() = store.delete()
+}
+
+class CoreVault(private val vault: Vault) : OpenVault {
+    override fun accounts(query: String) = vault.accounts(query)
+    override fun codes(unixTime: Long) = vault.codes(unixTime.toULong())
+    override fun addLink(link: ByteArray) = vault.addLink(link).toLong()
+    override fun addFromFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int) =
+        vault.addFromFrame(luma, width.toUInt(), height.toUInt(), rowStride.toUInt())?.toLong()
+    override fun edit(id: Long, issuer: String, account: String) = vault.edit(id.toULong(), issuer, account)
+    override fun remove(id: Long) = vault.remove(id.toULong())
+    override fun backupNeed() = vault.backupNeed()
+    override fun backup(passphrase: ByteArray) = vault.backup(passphrase)
+    override fun backupDone() = vault.backupDone()
+    override fun lock() {
+        vault.lock()
+        vault.close()
+    }
+}

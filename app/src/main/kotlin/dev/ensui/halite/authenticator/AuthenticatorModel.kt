@@ -1,0 +1,237 @@
+package dev.ensui.halite.authenticator
+
+import dev.ensui.halite.core.AccountInfo
+import dev.ensui.halite.core.BackupNeed
+import dev.ensui.halite.core.CodeInfo
+import dev.ensui.halite.core.CoreException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+
+/** Where the vault is. */
+enum class Phase { SETUP, LOCKED, KEY_LOST, UNLOCKED }
+
+/** What the screens show. */
+data class UiState(
+    val phase: Phase,
+    /** A system prompt (or slow work) is under way. */
+    val busy: Boolean = false,
+    /** The outcome of setup, unlock or restore, shown on those screens. */
+    val status: String? = null,
+    val accounts: List<AccountInfo> = emptyList(),
+    val codes: Map<Long, CodeInfo> = emptyMap(),
+    val query: String = "",
+    val backupNeed: BackupNeed = BackupNeed.NONE,
+    /** Accounts in the vault (the list may be filtered by the search). */
+    val accountCount: Int = 0,
+)
+
+/** How long the app may stay in the background before it locks itself (decision D31). */
+const val AUTO_LOCK_AFTER_MS = 60_000L
+
+/**
+ * The authenticator's logic, without any UI: the vault's phases, the system prompt around
+ * the Keystore key, and the account operations, on the Rust core. Slow work (the core's
+ * Argon2id, file I/O) runs on [io].
+ */
+class AuthenticatorModel(
+    private val store: Store,
+    private val guard: KeyGuard,
+    private val prompter: Prompter,
+    private val io: CoroutineDispatcher,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private var vault: OpenVault? = null
+    private var leftAt: Long? = null
+
+    private val _state = MutableStateFlow(UiState(phase = if (store.exists()) Phase.LOCKED else Phase.SETUP))
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    private fun refresh() {
+        val v = vault ?: return
+        _state.update {
+            it.copy(
+                accounts = v.accounts(it.query),
+                accountCount = v.accounts("").size,
+                codes = v.codes(now() / 1000).associateBy { c -> c.id.toLong() },
+                backupNeed = v.backupNeed(),
+            )
+        }
+    }
+
+    /** New codes (call every second while the codes are on screen). */
+    fun tick() = refresh()
+
+    fun search(query: String) {
+        _state.update { it.copy(query = query) }
+        refresh()
+    }
+
+    private fun opened(v: OpenVault) {
+        vault = v
+        _state.update { UiState(phase = Phase.UNLOCKED) }
+        refresh()
+    }
+
+    private fun failed(e: Throwable) {
+        _state.update {
+            when (e) {
+                is CancelledException -> it.copy(busy = false, status = null)
+                is KeyInvalidatedException, is NoKeyException -> it.copy(busy = false, phase = Phase.KEY_LOST, status = e.message)
+                else -> it.copy(busy = false, status = e.message ?: e.toString())
+            }
+        }
+    }
+
+    /** A new key wrapped behind the prompt, and the new vault built with it. */
+    private suspend fun newVault(title: String, build: (ByteArray, ByteArray) -> OpenVault) {
+        when (guard.availability()) {
+            Availability.READY -> {}
+            Availability.NO_SCREEN_LOCK -> throw Exception("Set a screen lock (PIN, pattern or password) first.")
+            Availability.UNAVAILABLE -> throw Exception("This device can't protect a key with your fingerprint, face or PIN.")
+        }
+        guard.createKey()
+        val cipher = prompter.authenticate(guard.wrapCipher(), title, "Confirm it's you")
+        val key = store.newDataKey()
+        try {
+            val wrapped = Wrapped.join(cipher, cipher.doFinal(key))
+            opened(withContext(io) { build(key, wrapped) })
+        } finally {
+            key.fill(0)
+        }
+    }
+
+    /** Setup: a new empty vault. */
+    suspend fun setup() = guardedBusy { newVault("Protect your codes") { k, w -> store.create(k, w) } }
+
+    /** Unlock: the prompt opens the wrapped key, the core opens the vault. */
+    suspend fun unlock() = guardedBusy {
+        val wrapped = withContext(io) { store.wrappedKey() }
+        val cipher = prompter.authenticate(guard.unwrapCipher(wrapped), "Unlock Halite Authenticator", null)
+        val out = ByteArray(wrapped.size)
+        try {
+            val len = Wrapped.open(cipher, wrapped, out)
+            val key = out.copyOf(len)
+            try {
+                opened(withContext(io) { store.open(key) })
+            } finally {
+                key.fill(0)
+            }
+        } finally {
+            out.fill(0)
+        }
+    }
+
+    private suspend fun guardedBusy(f: suspend () -> Unit) {
+        if (_state.value.busy) return
+        _state.update { it.copy(busy = true, status = null) }
+        try {
+            f()
+            _state.update { it.copy(busy = false) }
+        } catch (e: Exception) {
+            failed(e)
+        }
+    }
+
+    /** Locks: the core wipes the key and the accounts; nothing stays on screen. */
+    fun lock() {
+        vault?.lock()
+        vault = null
+        _state.value = UiState(phase = if (store.exists()) Phase.LOCKED else Phase.SETUP)
+    }
+
+    /** Deletes the vault and its key (after the person confirmed). */
+    suspend fun startOver() {
+        lock()
+        withContext(io) { store.delete() }
+        guard.deleteKey()
+        _state.value = UiState(phase = Phase.SETUP)
+    }
+
+    /** Adds a pasted link (its bytes are wiped here once added). Returns an error to show, or null. */
+    fun addLink(link: ByteArray): String? = try {
+        vault?.addLink(link) ?: return "Halite Authenticator is locked."
+        refresh()
+        null
+    } catch (e: CoreException) {
+        e.message
+    } finally {
+        link.fill(0)
+    }
+
+    /** A camera frame from the scanner: true once a setup code was found and added. */
+    fun addFromFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int): Result<Boolean> = try {
+        val added = vault?.addFromFrame(luma, width, height, rowStride) != null
+        if (added) refresh()
+        Result.success(added)
+    } catch (e: CoreException) {
+        Result.failure(e)
+    }
+
+    fun edit(id: Long, issuer: String, account: String): String? = try {
+        vault?.edit(id, issuer, account)
+        refresh()
+        null
+    } catch (e: CoreException) {
+        e.message
+    }
+
+    fun remove(id: Long): String? = try {
+        vault?.remove(id)
+        refresh()
+        null
+    } catch (e: CoreException) {
+        e.message
+    }
+
+    /** An encrypted backup (Argon2id, on [io]); the passphrase bytes are wiped afterwards. */
+    suspend fun backup(passphrase: ByteArray): Result<ByteArray> = try {
+        val v = vault ?: return Result.failure(Exception("Halite Authenticator is locked."))
+        Result.success(withContext(io) { v.backup(passphrase) })
+    } catch (e: CoreException) {
+        Result.failure(e)
+    } finally {
+        passphrase.fill(0)
+    }
+
+    /** The backup file is safely saved. */
+    fun backupDone() {
+        vault?.backupDone()
+        refresh()
+    }
+
+    /** Restore, step 1: reads the backup (Argon2id). Returns how many accounts it holds. */
+    suspend fun readBackup(file: ByteArray, passphrase: ByteArray): Result<Int> = try {
+        Result.success(withContext(io) { store.readBackup(file, passphrase) })
+    } catch (e: CoreException) {
+        Result.failure(e)
+    } finally {
+        passphrase.fill(0)
+    }
+
+    /** Restore, step 2: a new key behind the prompt and a new vault with the backup's accounts. */
+    suspend fun restore() = guardedBusy {
+        vault?.lock()
+        vault = null
+        newVault("Restore your codes") { k, w -> store.createRestored(k, w) }
+    }
+
+    /** The app left the screen. */
+    fun onBackground() {
+        if (leftAt == null) leftAt = now()
+    }
+
+    /** The app is back: locks if it was away at least [AUTO_LOCK_AFTER_MS]. True if it locked. */
+    fun onForeground(): Boolean {
+        val left = leftAt ?: return false
+        leftAt = null
+        if (vault != null && now() - left >= AUTO_LOCK_AFTER_MS) {
+            lock()
+            return true
+        }
+        return false
+    }
+}

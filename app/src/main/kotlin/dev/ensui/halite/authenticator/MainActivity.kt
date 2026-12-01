@@ -1,0 +1,69 @@
+package dev.ensui.halite.authenticator
+
+import android.app.Application
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.viewModelScope
+import dev.ensui.halite.authenticator.ui.AuthenticatorApp
+import java.lang.ref.WeakReference
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+/** Holds the model across configuration changes; the activity lends it the prompt. */
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private var activity = WeakReference<FragmentActivity>(null)
+
+    val model = AuthenticatorModel(
+        store = CoreStore(app.filesDir.resolve("vault").path),
+        guard = AndroidKeyGuard(app),
+        prompter = BiometricPrompter { activity.get() ?: error("No screen to show the prompt on.") },
+        io = Dispatchers.IO,
+    )
+
+    fun attach(host: FragmentActivity) {
+        activity = WeakReference(host)
+    }
+
+    fun launch(block: suspend AuthenticatorModel.() -> Unit) {
+        viewModelScope.launch { model.block() }
+    }
+
+    override fun onCleared() {
+        model.lock()
+    }
+}
+
+/**
+ * The only activity. FragmentActivity because androidx.biometric's prompt needs one; the UI
+ * is Compose. Codes are on screen: no screenshots, no preview in the recent-apps view.
+ */
+class MainActivity : FragmentActivity() {
+    private val viewModel: AppViewModel by lazy {
+        androidx.lifecycle.ViewModelProvider(this)[AppViewModel::class.java]
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        enableEdgeToEdge()
+        viewModel.attach(this)
+
+        // Auto-lock (D31): the whole app leaving the screen, not just this activity (the
+        // prompt and the file picker pause it briefly).
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStop(owner: LifecycleOwner) = viewModel.model.onBackground()
+            override fun onStart(owner: LifecycleOwner) {
+                if (viewModel.model.onForeground()) viewModel.launch { unlock() }
+            }
+        })
+
+        setContent { AuthenticatorApp(viewModel) }
+    }
+}

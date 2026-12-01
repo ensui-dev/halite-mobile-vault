@@ -1,0 +1,180 @@
+package dev.ensui.halite.authenticator
+
+import dev.ensui.halite.core.AccountInfo
+import dev.ensui.halite.core.BackupNeed
+import dev.ensui.halite.core.CodeInfo
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The model's logic with fakes: a software key for the Keystore, an in-memory vault. */
+class AuthenticatorModelTest {
+    private class FakeGuard : KeyGuard {
+        var key: SecretKey? = null
+        var invalidated = false
+        var availability = Availability.READY
+        override fun availability() = availability
+        override fun keyExists() = key != null
+        override fun createKey() {
+            key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        }
+        override fun deleteKey() {
+            key = null
+        }
+        override fun wrapCipher(): Cipher {
+            if (invalidated) throw KeyInvalidatedException()
+            return Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key ?: throw NoKeyException()) }
+        }
+        override fun unwrapCipher(wrapped: ByteArray): Cipher {
+            if (invalidated) throw KeyInvalidatedException()
+            return Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.DECRYPT_MODE, key ?: throw NoKeyException(), GCMParameterSpec(128, wrapped, 0, 12))
+            }
+        }
+    }
+
+    private class FakeVault(val key: ByteArray) : OpenVault {
+        val items = mutableListOf<AccountInfo>()
+        var pending = false
+        var made = false
+        var locked = false
+        override fun accounts(query: String) = items.filter { it.title.contains(query, ignoreCase = true) }
+        override fun codes(unixTime: Long) = items.map { CodeInfo(it.id, "123 456", "123456", 30u) }
+        override fun addLink(link: ByteArray): Long {
+            val text = String(link)
+            require(text.startsWith("otpauth://")) { "not a link" }
+            val id = items.size.toLong() + 1
+            items += AccountInfo(id.toULong(), "GitHub", "me", "GitHub")
+            pending = true
+            return id
+        }
+        override fun addFromFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int): Long? = null
+        override fun edit(id: Long, issuer: String, account: String) {}
+        override fun remove(id: Long) {
+            items.removeAll { it.id.toLong() == id }
+        }
+        override fun backupNeed() = when {
+            !pending || items.isEmpty() -> BackupNeed.NONE
+            !made -> BackupNeed.FIRST
+            else -> BackupNeed.STALE
+        }
+        override fun backup(passphrase: ByteArray) = "backup".toByteArray()
+        override fun backupDone() {
+            pending = false
+            made = true
+        }
+        override fun lock() {
+            locked = true
+        }
+    }
+
+    private class FakeStore : Store {
+        var wrapped: ByteArray? = null
+        var key: ByteArray? = null
+        var vault: FakeVault? = null
+        override fun exists() = wrapped != null
+        override fun wrappedKey() = wrapped ?: error("no vault")
+        override fun newDataKey() = ByteArray(32) { it.toByte() }
+        override fun create(dataKey: ByteArray, wrappedKey: ByteArray): OpenVault {
+            wrapped = wrappedKey
+            key = dataKey.copyOf()
+            return FakeVault(dataKey.copyOf()).also { vault = it }
+        }
+        override fun open(dataKey: ByteArray): OpenVault {
+            require(dataKey.contentEquals(key)) { "wrong key" }
+            return vault!!.also { it.locked = false }
+        }
+        override fun readBackup(file: ByteArray, passphrase: ByteArray) = 1
+        override fun createRestored(dataKey: ByteArray, wrappedKey: ByteArray) = create(dataKey, wrappedKey)
+        override fun delete() {
+            wrapped = null
+            vault = null
+        }
+    }
+
+    /** The prompt, as if the person confirmed at once. */
+    private val confirm = Prompter { cipher, _, _ -> cipher }
+
+    private fun model(store: FakeStore, guard: FakeGuard, clock: () -> Long = { 1_000_000L }) =
+        AuthenticatorModel(store, guard, confirm, Dispatchers.Unconfined, clock)
+
+    @Test fun setupUnlockAndLock() = runTest {
+        val store = FakeStore()
+        val guard = FakeGuard()
+        val m = model(store, guard)
+        assertEquals(Phase.SETUP, m.state.value.phase)
+
+        m.setup()
+        assertEquals(Phase.UNLOCKED, m.state.value.phase)
+        assertTrue("the data key went in wrapped, not in the clear", !store.wrapped!!.contentEquals(store.key))
+
+        val link = "otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP".toByteArray()
+        assertNull(m.addLink(link))
+        assertTrue("the link's bytes are wiped", link.all { it == 0.toByte() })
+        assertEquals(BackupNeed.FIRST, m.state.value.backupNeed)
+
+        m.lock()
+        assertEquals(Phase.LOCKED, m.state.value.phase)
+        assertTrue(m.state.value.accounts.isEmpty())
+        assertTrue(store.vault!!.locked)
+
+        m.unlock()
+        assertEquals(Phase.UNLOCKED, m.state.value.phase)
+        assertEquals(1, m.state.value.accountCount)
+    }
+
+    @Test fun anInvalidatedKeyLeadsToRestore() = runTest {
+        val store = FakeStore()
+        val guard = FakeGuard()
+        val m = model(store, guard)
+        m.setup()
+        m.lock()
+        guard.invalidated = true
+        m.unlock()
+        assertEquals(Phase.KEY_LOST, m.state.value.phase)
+        guard.invalidated = false
+
+        assertEquals(1, m.readBackup("file".toByteArray(), "pass".toByteArray()).getOrThrow())
+        m.restore()
+        assertEquals(Phase.UNLOCKED, m.state.value.phase)
+    }
+
+    @Test fun cancellingAndNoScreenLockAreReported() = runTest {
+        val store = FakeStore()
+        val guard = FakeGuard().apply { availability = Availability.NO_SCREEN_LOCK }
+        val m = model(store, guard)
+        m.setup()
+        assertEquals(Phase.SETUP, m.state.value.phase)
+        assertEquals("Set a screen lock (PIN, pattern or password) first.", m.state.value.status)
+        assertFalse(m.state.value.busy)
+
+        guard.availability = Availability.READY
+        val cancelling = AuthenticatorModel(store, guard, { _, _, _ -> throw CancelledException() }, Dispatchers.Unconfined)
+        cancelling.setup()
+        assertEquals(Phase.SETUP, cancelling.state.value.phase)
+        assertNull("a cancelled prompt says nothing", cancelling.state.value.status)
+    }
+
+    @Test fun autoLockAfterAMinuteAway() = runTest {
+        var t = 0L
+        val m = model(FakeStore(), FakeGuard()) { t }
+        m.setup()
+        m.onBackground()
+        t += 3_000
+        assertFalse("a short absence (the prompt, the file picker) doesn't lock", m.onForeground())
+        assertEquals(Phase.UNLOCKED, m.state.value.phase)
+
+        m.onBackground()
+        t += AUTO_LOCK_AFTER_MS
+        assertTrue(m.onForeground())
+        assertEquals(Phase.LOCKED, m.state.value.phase)
+    }
+}
