@@ -1,4 +1,4 @@
-package dev.ensui.halite.authenticator.ui
+package dev.ensui.halite.vault.ui
 
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -65,10 +65,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
-import dev.ensui.halite.authenticator.AppViewModel
-import dev.ensui.halite.authenticator.Phase
-import dev.ensui.halite.authenticator.copySensitive
-import dev.ensui.halite.authenticator.pasteText
+import dev.ensui.halite.vault.AppViewModel
+import dev.ensui.halite.vault.Phase
+import dev.ensui.halite.vault.copySensitive
+import dev.ensui.halite.vault.pasteText
 import dev.ensui.halite.core.AccountInfo
 import dev.ensui.halite.core.BackupNeed
 import java.time.LocalDate
@@ -85,7 +85,7 @@ private fun HaliteTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun AuthenticatorApp(vm: AppViewModel) {
+fun HaliteVaultApp(vm: AppViewModel) {
     val state by vm.model.state.collectAsState()
     HaliteTheme {
         when (state.phase) {
@@ -115,11 +115,11 @@ private fun SetupScreen(busy: Boolean, status: String?, onCreate: () -> Unit, vm
             Centred {
                 Text("Your codes, protected", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
                 Text(
-                    "Halite Authenticator keeps your two-factor codes in an encrypted vault on this phone. Opening it needs your fingerprint, face or screen-lock PIN.",
+                    "Halite Vault keeps your two-factor codes encrypted on this phone. Opening it needs your fingerprint, face or screen-lock PIN.",
                     textAlign = TextAlign.Center,
                 )
                 Button(onClick = onCreate, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (busy) "Waiting for confirmation…" else "Create my vault")
+                    Text(if (busy) "Waiting for confirmation…" else "Set up Halite Vault")
                 }
                 OutlinedButton(onClick = { restoring = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text("Restore a backup")
@@ -137,7 +137,7 @@ private fun LockedScreen(busy: Boolean, status: String?, onUnlock: () -> Unit) {
         Column(Modifier.padding(pad)) {
             Centred {
                 Icon(Icons.Filled.Lock, contentDescription = null)
-                Text("Halite Authenticator is locked", style = MaterialTheme.typography.headlineSmall)
+                Text("Halite Vault is locked", style = MaterialTheme.typography.headlineSmall)
                 Text("Unlock with your fingerprint, face or screen-lock PIN.", textAlign = TextAlign.Center)
                 Button(onClick = onUnlock, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Unlock") }
                 status?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
@@ -154,8 +154,8 @@ private fun KeyLostScreen(status: String?, vm: AppViewModel) {
     Scaffold { pad ->
         Column(Modifier.padding(pad)) {
             Centred {
-                Text("Your vault can't be opened", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-                Text(status ?: "The vault key no longer works.", textAlign = TextAlign.Center)
+                Text("Halite Vault can't be opened", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                Text(status ?: "Its key no longer works.", textAlign = TextAlign.Center)
                 Text("Restore your backup to get your accounts back.", textAlign = TextAlign.Center)
                 Button(onClick = { restoring = true }, modifier = Modifier.fillMaxWidth()) { Text("Restore a backup") }
                 OutlinedButton(onClick = { confirmStartOver = true }, modifier = Modifier.fillMaxWidth()) { Text("Start over") }
@@ -166,7 +166,7 @@ private fun KeyLostScreen(status: String?, vm: AppViewModel) {
         AlertDialog(
             onDismissRequest = { confirmStartOver = false },
             title = { Text("Start over?") },
-            text = { Text("Your accounts in this vault are deleted. Only a backup can bring them back.") },
+            text = { Text("Your accounts on this phone are deleted. Only a backup can bring them back.") },
             confirmButton = { TextButton(onClick = { confirmStartOver = false; vm.launch { startOver() } }) { Text("Delete and start over") } },
             dismissButton = { TextButton(onClick = { confirmStartOver = false }) { Text("Cancel") } },
         )
@@ -403,7 +403,7 @@ private fun ScanScreen(vm: AppViewModel, onDone: () -> Unit) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
             QrScanner(
                 modifier = Modifier.fillMaxSize(),
-                onDenied = { error = "Halite Authenticator needs the camera to scan. You can allow it in Settings, or paste the setup link instead." },
+                onDenied = { error = "Halite Vault needs the camera to scan. You can allow it in Settings, or paste the setup link instead." },
                 onFrame = { luma, w, h, stride ->
                     val result = vm.model.addFromFrame(luma, w, h, stride)
                     result.onFailure { e -> error = e.message }
@@ -503,7 +503,7 @@ private fun BackupScreen(vm: AppViewModel, required: Boolean, onDone: () -> Unit
     }) { pad ->
         Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (required) {
-                Text("Before you go on, save a backup. If fingerprints or faces are added to this phone, or its screen lock is removed, the vault can only come back from a backup.")
+                Text("Before you go on, save a backup. If fingerprints or faces are added to this phone, or its screen lock is removed, your accounts can only come back from a backup.")
             }
             Text("Choose a passphrase (12 characters or more; a few words work well). You'll need it to restore: it can't be recovered.")
             OutlinedTextField(pass, { pass = it }, label = { Text("Backup passphrase") }, singleLine = true,
@@ -550,7 +550,7 @@ private fun SettingsScreen(vm: AppViewModel, onBackup: () -> Unit, onDone: () ->
                 },
                 trailingContent = { TextButton(onClick = onBackup) { Text("Back up now") } },
             )
-            ListItem(headlineContent = { Text("Halite Authenticator ${dev.ensui.halite.authenticator.BuildConfig.VERSION_NAME}") })
+            ListItem(headlineContent = { Text("Halite Vault ${dev.ensui.halite.vault.BuildConfig.VERSION_NAME}") })
         }
     }
 }

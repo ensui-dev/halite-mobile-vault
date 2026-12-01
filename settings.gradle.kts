@@ -24,5 +24,5 @@ dependencyResolutionManagement {
         mavenLocal { content { includeGroup("dev.ensui.halite") } }
     }
 }
-rootProject.name = "halite-authenticator"
+rootProject.name = "halite-vault"
 include(":app")

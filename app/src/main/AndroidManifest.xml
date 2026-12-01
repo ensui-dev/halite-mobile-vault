@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!--
-      No INTERNET permission: the authenticator never goes online. allowBackup /
+      No INTERNET permission: Halite Vault never goes online. allowBackup /
       dataExtractionRules: the vault never leaves the phone through Android's backups; the
       encrypted export is the backup.
     -->

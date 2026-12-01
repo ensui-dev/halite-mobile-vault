@@ -1,4 +1,4 @@
-// Halite Authenticator for Android: two-factor codes in an encrypted vault, on the shared
+// Halite Vault for Android: two-factor codes, encrypted on the phone, on the shared
 // Rust core (halite-core-android). Jetpack Compose UI; the Keystore and the biometric
 // prompt here, everything else in the core.
 plugins {
@@ -7,11 +7,11 @@ plugins {
 }
 
 android {
-    namespace = "dev.ensui.halite.authenticator"
+    namespace = "dev.ensui.halite.vault"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "dev.ensui.halite.authenticator"
+        applicationId = "dev.ensui.halite.vault"
         // Android 11+: per-use authentication by biometrics or the device PIN (D29, D32).
         minSdk = 30
         targetSdk = 36

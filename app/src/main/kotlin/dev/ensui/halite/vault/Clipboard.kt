@@ -1,4 +1,4 @@
-package dev.ensui.halite.authenticator
+package dev.ensui.halite.vault
 
 import android.content.ClipData
 import android.content.ClipDescription

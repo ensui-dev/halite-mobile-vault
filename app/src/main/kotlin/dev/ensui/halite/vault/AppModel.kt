@@ -1,4 +1,4 @@
-package dev.ensui.halite.authenticator
+package dev.ensui.halite.vault
 
 import dev.ensui.halite.core.AccountInfo
 import dev.ensui.halite.core.BackupNeed
@@ -33,11 +33,11 @@ data class UiState(
 const val AUTO_LOCK_AFTER_MS = 60_000L
 
 /**
- * The authenticator's logic, without any UI: the vault's phases, the system prompt around
+ * Halite Vault's logic, without any UI: the phases, the system prompt around
  * the Keystore key, and the account operations, on the Rust core. Slow work (the core's
  * Argon2id, file I/O) runs on [io].
  */
-class AuthenticatorModel(
+class AppModel(
     private val store: Store,
     private val guard: KeyGuard,
     private val prompter: Prompter,
@@ -110,7 +110,7 @@ class AuthenticatorModel(
     /** Unlock: the prompt opens the wrapped key, the core opens the vault. */
     suspend fun unlock() = guardedBusy {
         val wrapped = withContext(io) { store.wrappedKey() }
-        val cipher = prompter.authenticate(guard.unwrapCipher(wrapped), "Unlock Halite Authenticator", null)
+        val cipher = prompter.authenticate(guard.unwrapCipher(wrapped), "Unlock Halite Vault", null)
         val out = ByteArray(wrapped.size)
         try {
             val len = Wrapped.open(cipher, wrapped, out)
@@ -153,7 +153,7 @@ class AuthenticatorModel(
 
     /** Adds a pasted link (its bytes are wiped here once added). Returns an error to show, or null. */
     fun addLink(link: ByteArray): String? = try {
-        vault?.addLink(link) ?: return "Halite Authenticator is locked."
+        vault?.addLink(link) ?: return "Halite Vault is locked."
         refresh()
         null
     } catch (e: CoreException) {
@@ -189,7 +189,7 @@ class AuthenticatorModel(
 
     /** An encrypted backup (Argon2id, on [io]); the passphrase bytes are wiped afterwards. */
     suspend fun backup(passphrase: ByteArray): Result<ByteArray> = try {
-        val v = vault ?: return Result.failure(Exception("Halite Authenticator is locked."))
+        val v = vault ?: return Result.failure(Exception("Halite Vault is locked."))
         Result.success(withContext(io) { v.backup(passphrase) })
     } catch (e: CoreException) {
         Result.failure(e)

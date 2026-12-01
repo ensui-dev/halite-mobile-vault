@@ -1,4 +1,4 @@
-package dev.ensui.halite.authenticator
+package dev.ensui.halite.vault
 
 import android.app.Application
 import android.os.Bundle
@@ -11,7 +11,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.viewModelScope
-import dev.ensui.halite.authenticator.ui.AuthenticatorApp
+import dev.ensui.halite.vault.ui.HaliteVaultApp
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var activity = WeakReference<FragmentActivity>(null)
 
-    val model = AuthenticatorModel(
+    val model = AppModel(
         store = CoreStore(app.filesDir.resolve("vault").path),
         guard = AndroidKeyGuard(app),
         prompter = BiometricPrompter { activity.get() ?: error("No screen to show the prompt on.") },
@@ -31,7 +31,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         activity = WeakReference(host)
     }
 
-    fun launch(block: suspend AuthenticatorModel.() -> Unit) {
+    fun launch(block: suspend AppModel.() -> Unit) {
         viewModelScope.launch { model.block() }
     }
 
@@ -64,6 +64,6 @@ class MainActivity : FragmentActivity() {
             }
         })
 
-        setContent { AuthenticatorApp(viewModel) }
+        setContent { HaliteVaultApp(viewModel) }
     }
 }

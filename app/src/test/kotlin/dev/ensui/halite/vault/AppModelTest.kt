@@ -1,4 +1,4 @@
-package dev.ensui.halite.authenticator
+package dev.ensui.halite.vault
 
 import dev.ensui.halite.core.AccountInfo
 import dev.ensui.halite.core.BackupNeed
@@ -16,7 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The model's logic with fakes: a software key for the Keystore, an in-memory vault. */
-class AuthenticatorModelTest {
+class AppModelTest {
     private class FakeGuard : KeyGuard {
         var key: SecretKey? = null
         var invalidated = false
@@ -104,7 +104,7 @@ class AuthenticatorModelTest {
     private val confirm = Prompter { cipher, _, _ -> cipher }
 
     private fun model(store: FakeStore, guard: FakeGuard, clock: () -> Long = { 1_000_000L }) =
-        AuthenticatorModel(store, guard, confirm, Dispatchers.Unconfined, clock)
+        AppModel(store, guard, confirm, Dispatchers.Unconfined, clock)
 
     @Test fun setupUnlockAndLock() = runTest {
         val store = FakeStore()
@@ -157,7 +157,7 @@ class AuthenticatorModelTest {
         assertFalse(m.state.value.busy)
 
         guard.availability = Availability.READY
-        val cancelling = AuthenticatorModel(store, guard, { _, _, _ -> throw CancelledException() }, Dispatchers.Unconfined)
+        val cancelling = AppModel(store, guard, { _, _, _ -> throw CancelledException() }, Dispatchers.Unconfined)
         cancelling.setup()
         assertEquals(Phase.SETUP, cancelling.state.value.phase)
         assertNull("a cancelled prompt says nothing", cancelling.state.value.status)
