@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PLACEHOLDER foreground (108 dp canvas). Replaced by the outlined "va" monogram (white,
+  D25) generated from the design repository's SVG source when it lands; nothing else
+  depends on this drawing.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M42,46h24v16h-24z" />
+</vector>

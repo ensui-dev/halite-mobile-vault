@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Halite Vault's interim mark tile (owner decision D25): flat slate-teal. -->
+    <color name="ic_launcher_background">#1D565F</color>
+</resources>
