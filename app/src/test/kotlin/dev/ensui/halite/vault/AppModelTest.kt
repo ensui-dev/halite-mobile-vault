@@ -176,5 +176,6 @@ class AppModelTest {
         t += AUTO_LOCK_AFTER_MS
         assertTrue(m.onForeground())
         assertEquals(Phase.LOCKED, m.state.value.phase)
+        assertTrue("the lock screen says why", m.state.value.lockedAfterAway)
     }
 }

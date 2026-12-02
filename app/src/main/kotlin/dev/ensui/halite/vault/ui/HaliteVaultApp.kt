@@ -41,9 +41,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -57,15 +54,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
-import dev.ensui.halite.vault.AppViewModel
+import dev.ensui.halite.vault.VaultHost
+import dev.ensui.halite.ui.HaliteApp
+import dev.ensui.halite.ui.HaliteTheme
 import dev.ensui.halite.vault.Phase
 import dev.ensui.halite.vault.copySensitive
 import dev.ensui.halite.vault.pasteText
@@ -78,19 +88,36 @@ import kotlinx.coroutines.launch
 /** Screens inside the unlocked vault. */
 private enum class Route { CODES, ADD, SCAN, EDIT, BACKUP, SETTINGS }
 
-/** A placeholder theme until the suite's design tokens are agreed (halite-ui-android). */
+/** Codes, versions and times: the system font with tabular digits (no bundled fonts). */
+private val tabular = TextStyle(fontFeatureSettings = "tnum")
+
+/** A screen's title: a heading for screen readers. */
 @Composable
-private fun HaliteTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme(), content = content)
+private fun ScreenTitle(text: String) {
+    Text(text, modifier = Modifier.semantics { heading() })
 }
 
+/** An outcome or error: announced politely when it appears or changes. */
 @Composable
-fun HaliteVaultApp(vm: AppViewModel) {
+private fun StatusText(text: String, modifier: Modifier = Modifier, textAlign: TextAlign? = null) {
+    Text(
+        text,
+        color = MaterialTheme.colorScheme.error,
+        textAlign = textAlign,
+        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+/** Digits read one by one ("1 2 3 4 5 6"), not as a number. */
+private fun spelled(digits: String) = digits.filter { it.isDigit() }.toList().joinToString(" ")
+
+@Composable
+fun HaliteVaultApp(vm: VaultHost) {
     val state by vm.model.state.collectAsState()
-    HaliteTheme {
+    HaliteTheme(HaliteApp.VAULT) {
         when (state.phase) {
             Phase.SETUP -> SetupScreen(state.busy, state.status, onCreate = { vm.launch { setup() } }, vm)
-            Phase.LOCKED -> LockedScreen(state.busy, state.status) { vm.launch { unlock() } }
+            Phase.LOCKED -> LockedScreen(state.busy, state.status, state.lockedAfterAway) { vm.launch { unlock() } }
             Phase.KEY_LOST -> KeyLostScreen(state.status, vm)
             Phase.UNLOCKED -> Unlocked(vm)
         }
@@ -107,7 +134,7 @@ private fun Centred(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SetupScreen(busy: Boolean, status: String?, onCreate: () -> Unit, vm: AppViewModel) {
+private fun SetupScreen(busy: Boolean, status: String?, onCreate: () -> Unit, vm: VaultHost) {
     var restoring by rememberSaveable { mutableStateOf(false) }
     if (restoring) return RestoreScreen(vm) { restoring = false }
     Scaffold { pad ->
@@ -124,30 +151,31 @@ private fun SetupScreen(busy: Boolean, status: String?, onCreate: () -> Unit, vm
                 OutlinedButton(onClick = { restoring = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text("Restore a backup")
                 }
-                status?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
+                status?.let { StatusText(it, textAlign = TextAlign.Center) }
             }
         }
     }
 }
 
 @Composable
-private fun LockedScreen(busy: Boolean, status: String?, onUnlock: () -> Unit) {
+private fun LockedScreen(busy: Boolean, status: String?, afterAway: Boolean, onUnlock: () -> Unit) {
     LaunchedEffect(Unit) { onUnlock() }
     Scaffold { pad ->
         Column(Modifier.padding(pad)) {
             Centred {
                 Icon(Icons.Filled.Lock, contentDescription = null)
                 Text("Halite Vault is locked", style = MaterialTheme.typography.headlineSmall)
+                if (afterAway) Text("Locked after 1 minute away.", textAlign = TextAlign.Center)
                 Text("Unlock with your fingerprint, face or screen-lock PIN.", textAlign = TextAlign.Center)
                 Button(onClick = onUnlock, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Unlock") }
-                status?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
+                status?.let { StatusText(it, textAlign = TextAlign.Center) }
             }
         }
     }
 }
 
 @Composable
-private fun KeyLostScreen(status: String?, vm: AppViewModel) {
+private fun KeyLostScreen(status: String?, vm: VaultHost) {
     var restoring by rememberSaveable { mutableStateOf(false) }
     var confirmStartOver by remember { mutableStateOf(false) }
     if (restoring) return RestoreScreen(vm) { restoring = false }
@@ -165,7 +193,7 @@ private fun KeyLostScreen(status: String?, vm: AppViewModel) {
     if (confirmStartOver) {
         AlertDialog(
             onDismissRequest = { confirmStartOver = false },
-            title = { Text("Start over?") },
+            title = { ScreenTitle("Start over?") },
             text = { Text("Your accounts on this phone are deleted. Only a backup can bring them back.") },
             confirmButton = { TextButton(onClick = { confirmStartOver = false; vm.launch { startOver() } }) { Text("Delete and start over") } },
             dismissButton = { TextButton(onClick = { confirmStartOver = false }) { Text("Cancel") } },
@@ -175,7 +203,7 @@ private fun KeyLostScreen(status: String?, vm: AppViewModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RestoreScreen(vm: AppViewModel, onCancel: () -> Unit) {
+private fun RestoreScreen(vm: VaultHost, onCancel: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var file by remember { mutableStateOf<ByteArray?>(null) }
@@ -192,7 +220,7 @@ private fun RestoreScreen(vm: AppViewModel, onCancel: () -> Unit) {
     BackHandler(onBack = onCancel)
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text("Restore a backup") },
+            title = { ScreenTitle("Restore a backup") },
             navigationIcon = { IconButton(onClick = onCancel) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
         )
     }) { pad ->
@@ -210,7 +238,7 @@ private fun RestoreScreen(vm: AppViewModel, onCancel: () -> Unit) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            (error ?: state.status)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            (error ?: state.status)?.let { StatusText(it) }
             Button(
                 enabled = file != null && passphrase.isNotEmpty() && !working && !state.busy,
                 modifier = Modifier.fillMaxWidth(),
@@ -234,13 +262,14 @@ private fun RestoreScreen(vm: AppViewModel, onCancel: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Unlocked(vm: AppViewModel) {
+private fun Unlocked(vm: VaultHost) {
     val state by vm.model.state.collectAsState()
     var route by rememberSaveable { mutableStateOf(Route.CODES) }
     var editing by remember { mutableStateOf<AccountInfo?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
 
     // The first account: a backup is required now (D30), no way around it.
     if (state.backupNeed == BackupNeed.FIRST && route != Route.BACKUP) route = Route.BACKUP
@@ -269,7 +298,7 @@ private fun Unlocked(vm: AppViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Codes") },
+                title = { ScreenTitle("Codes") },
                 actions = {
                     if (state.accountCount > 0) TextButton(onClick = { editMode = !editMode }) { Text(if (editMode) "Done" else "Edit") }
                     IconButton(onClick = { vm.model.lock() }) { Icon(Icons.Filled.Lock, "Lock") }
@@ -285,7 +314,8 @@ private fun Unlocked(vm: AppViewModel) {
         Column(Modifier.padding(pad)) {
             LinearProgressIndicator(
                 progress = { secondsLeft / 30f },
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Codes change in $secondsLeft seconds" },
+                // Decorative: each row says when its code changes; never announced each second.
+                modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
                 color = if (secondsLeft <= 5) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
             )
             if (state.backupNeed == BackupNeed.STALE) {
@@ -318,26 +348,49 @@ private fun Unlocked(vm: AppViewModel) {
                         hidden -> "••• •••"
                         else -> code?.display ?: ""
                     }
+                    val copy = {
+                        if (code != null) {
+                            copySensitive(context, code.digits)
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) // haptic.selection (D18)
+                            scope.launch { snackbar.showSnackbar("Copied") }
+                        }
+                    }
                     ListItem(
                         modifier = Modifier
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = if (editMode) "Edit ${account.title}, ${account.account}"
-                                else "${account.title}, ${account.account}, code ${if (hidden) "hidden" else code?.display}"
+                            .clearAndSetSemantics {
+                                contentDescription = when {
+                                    editMode -> "Edit ${account.title}, ${account.account}"
+                                    hidden -> "${account.title}, ${account.account}, code hidden"
+                                    else -> "${account.title}, ${account.account}, code ${spelled(code?.digits ?: "")}, changes in $secondsLeft seconds"
+                                }
+                                role = Role.Button
+                                if (!editMode) {
+                                    customActions = buildList {
+                                        if (hidden) add(CustomAccessibilityAction("Show code") { revealed = account.id.toLong(); true })
+                                        else add(CustomAccessibilityAction("Copy code") { copy(); true })
+                                        add(CustomAccessibilityAction("Edit") { editing = account; route = Route.EDIT; true })
+                                    }
+                                }
+                                onClick {
+                                    when {
+                                        editMode -> { editing = account; route = Route.EDIT }
+                                        hidden -> revealed = account.id.toLong()
+                                        else -> copy()
+                                    }
+                                    true
+                                }
                             }
                             .clickable {
                                 when {
                                     editMode -> { editing = account; route = Route.EDIT }
                                     hidden -> revealed = account.id.toLong()
-                                    code != null -> {
-                                        copySensitive(context, code.digits)
-                                        scope.launch { snackbar.showSnackbar("Code copied") }
-                                    }
+                                    else -> copy()
                                 }
                             },
                         headlineContent = { Text(account.title) },
                         supportingContent = { Text(account.account) },
                         trailingContent = {
-                            Text(shown, fontFamily = FontFamily.Monospace, fontSize = 26.sp,
+                            Text(shown, style = tabular, fontSize = 26.sp,
                                 color = if (secondsLeft <= 5) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                         },
                     )
@@ -350,14 +403,14 @@ private fun Unlocked(vm: AppViewModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddScreen(vm: AppViewModel, onScan: () -> Unit, onDone: () -> Unit) {
+private fun AddScreen(vm: VaultHost, onScan: () -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
     var link by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val hasCamera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text("Add an account") },
+            title = { ScreenTitle("Add an account") },
             navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
         )
     }) { pad ->
@@ -372,7 +425,7 @@ private fun AddScreen(vm: AppViewModel, onScan: () -> Unit, onDone: () -> Unit) 
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedButton(onClick = { pasteText(context)?.let { link = it.trim() } }, modifier = Modifier.fillMaxWidth()) { Text("Paste") }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            error?.let { StatusText(it) }
             Button(
                 enabled = link.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
@@ -390,18 +443,18 @@ private fun AddScreen(vm: AppViewModel, onScan: () -> Unit, onDone: () -> Unit) 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ScanScreen(vm: AppViewModel, onDone: () -> Unit) {
+private fun ScanScreen(vm: VaultHost, onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     BackHandler(onBack = onDone)
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text("Scan a QR code") },
+            title = { ScreenTitle("Scan a QR code") },
             navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Cancel") } },
         )
     }) { pad ->
         Column(Modifier.padding(pad)) {
             Text("Point the camera at the setup QR code.", modifier = Modifier.padding(16.dp))
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+            error?.let { StatusText(it, modifier = Modifier.padding(horizontal = 16.dp)) }
             QrScanner(
                 modifier = Modifier.fillMaxSize(),
                 onDenied = { error = "Halite Vault needs the camera to scan. You can allow it in Settings, or paste the setup link instead." },
@@ -419,21 +472,21 @@ private fun ScanScreen(vm: AppViewModel, onDone: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EditScreen(vm: AppViewModel, account: AccountInfo, onDone: () -> Unit) {
+private fun EditScreen(vm: VaultHost, account: AccountInfo, onDone: () -> Unit) {
     var issuer by remember { mutableStateOf(account.issuer) }
     var name by remember { mutableStateOf(account.account) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text("Edit account") },
+            title = { ScreenTitle("Edit account") },
             navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Cancel") } },
         )
     }) { pad ->
         Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(issuer, { issuer = it }, label = { Text("Service") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(name, { name = it }, label = { Text("Account") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            error?.let { StatusText(it) }
             Button(onClick = {
                 error = vm.model.edit(account.id.toLong(), issuer.trim(), name.trim())
                 if (error == null) onDone()
@@ -444,7 +497,7 @@ private fun EditScreen(vm: AppViewModel, account: AccountInfo, onDone: () -> Uni
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete ${account.title}?") },
+            title = { ScreenTitle("Delete ${account.title}?") },
             text = { Text("Make sure you can still sign in to it another way: its codes are gone for good.") },
             confirmButton = { TextButton(onClick = { confirmDelete = false; error = vm.model.remove(account.id.toLong()); if (error == null) onDone() }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
@@ -454,7 +507,7 @@ private fun EditScreen(vm: AppViewModel, account: AccountInfo, onDone: () -> Uni
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BackupScreen(vm: AppViewModel, required: Boolean, onDone: () -> Unit) {
+private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pass by remember { mutableStateOf("") }
@@ -498,7 +551,7 @@ private fun BackupScreen(vm: AppViewModel, required: Boolean, onDone: () -> Unit
 
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text("Back up your accounts") },
+            title = { ScreenTitle("Back up your accounts") },
             navigationIcon = { if (!required) IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Cancel") } },
         )
     }) { pad ->
@@ -513,7 +566,7 @@ private fun BackupScreen(vm: AppViewModel, required: Boolean, onDone: () -> Unit
             OutlinedTextField(pass2, { pass2 = it }, label = { Text("Backup passphrase again") }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth())
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            error?.let { StatusText(it) }
             Button(enabled = pass.isNotEmpty() && !working, modifier = Modifier.fillMaxWidth(), onClick = { make { save.launch(name) } }) {
                 Text(if (working) "Encrypting…" else "Save to a file")
             }
@@ -535,11 +588,11 @@ private fun BackupScreen(vm: AppViewModel, required: Boolean, onDone: () -> Unit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScreen(vm: AppViewModel, onBackup: () -> Unit, onDone: () -> Unit) {
+private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onDone: () -> Unit) {
     val state by vm.model.state.collectAsState()
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text("Settings") },
+            title = { ScreenTitle("Settings") },
             navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
         )
     }) { pad ->

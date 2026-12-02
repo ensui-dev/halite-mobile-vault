@@ -16,11 +16,17 @@ import java.lang.ref.WeakReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
+/** What the screens need: the model, and a way to run its suspending steps. */
+interface VaultHost {
+    val model: AppModel
+    fun launch(block: suspend AppModel.() -> Unit)
+}
+
 /** Holds the model across configuration changes; the activity lends it the prompt. */
-class AppViewModel(app: Application) : AndroidViewModel(app) {
+class AppViewModel(app: Application) : AndroidViewModel(app), VaultHost {
     private var activity = WeakReference<FragmentActivity>(null)
 
-    val model = AppModel(
+    override val model = AppModel(
         store = CoreStore(app.filesDir.resolve("vault").path),
         guard = AndroidKeyGuard(app),
         prompter = BiometricPrompter { activity.get() ?: error("No screen to show the prompt on.") },
@@ -31,7 +37,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         activity = WeakReference(host)
     }
 
-    fun launch(block: suspend AppModel.() -> Unit) {
+    override fun launch(block: suspend AppModel.() -> Unit) {
         viewModelScope.launch { model.block() }
     }
 

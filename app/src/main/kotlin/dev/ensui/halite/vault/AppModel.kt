@@ -27,6 +27,8 @@ data class UiState(
     val backupNeed: BackupNeed = BackupNeed.NONE,
     /** Accounts in the vault (the list may be filtered by the search). */
     val accountCount: Int = 0,
+    /** The last lock was the 1-minute auto-lock (the lock screen says so). */
+    val lockedAfterAway: Boolean = false,
 )
 
 /** How long the app may stay in the background before it locks itself (decision D31). */
@@ -137,10 +139,12 @@ class AppModel(
     }
 
     /** Locks: the core wipes the key and the accounts; nothing stays on screen. */
-    fun lock() {
+    fun lock() = lock(afterAway = false)
+
+    private fun lock(afterAway: Boolean) {
         vault?.lock()
         vault = null
-        _state.value = UiState(phase = if (store.exists()) Phase.LOCKED else Phase.SETUP)
+        _state.value = UiState(phase = if (store.exists()) Phase.LOCKED else Phase.SETUP, lockedAfterAway = afterAway)
     }
 
     /** Deletes the vault and its key (after the person confirmed). */
@@ -229,7 +233,7 @@ class AppModel(
         val left = leftAt ?: return false
         leftAt = null
         if (vault != null && now() - left >= AUTO_LOCK_AFTER_MS) {
-            lock()
+            lock(afterAway = true)
             return true
         }
         return false

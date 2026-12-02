@@ -35,7 +35,10 @@ android {
 }
 
 dependencies {
-    implementation("dev.ensui.halite:halite-core-android:" + (providers.gradleProperty("coreVersion").orNull ?: "0.1.0-dev"))
+    val core = providers.gradleProperty("coreVersion").orNull ?: "0.1.0-dev"
+    implementation("dev.ensui.halite:halite-core-android:$core")
+    // The suite's Compose theme, generated from the design tokens (published with the core).
+    implementation("dev.ensui.halite:halite-ui-android:$core")
 
     implementation(platform("androidx.compose:compose-bom:2025.06.00"))
     implementation("androidx.compose.ui:ui")
@@ -56,6 +59,7 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.06.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4-accessibility")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

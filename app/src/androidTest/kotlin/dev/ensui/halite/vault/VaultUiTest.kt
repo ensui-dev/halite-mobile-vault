@@ -1,0 +1,135 @@
+package dev.ensui.halite.vault
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.tryPerformAccessibilityChecks
+import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
+import androidx.compose.ui.test.onRoot
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.ensui.halite.vault.ui.HaliteVaultApp
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The screens on a real device with the real Rust core (a vault in a temporary folder).
+ * Only the Keystore and the prompt are stand-ins: a software key, and a prompt that
+ * confirms at once. Accessibility checks run on every screen touched.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class VaultUiTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val link = "otpauth://totp/GitHub:me@example.net?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"
+    private val forge = "otpauth://totp/Forge:ops@example.net?secret=KRSXG5CTMVRXEZLU&issuer=Forge"
+
+    private class SoftwareGuard : KeyGuard {
+        var key: SecretKey? = null
+        override fun availability() = Availability.READY
+        override fun keyExists() = key != null
+        override fun createKey() {
+            key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        }
+        override fun deleteKey() {
+            key = null
+        }
+        override fun wrapCipher(): Cipher =
+            Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key ?: throw NoKeyException()) }
+        override fun unwrapCipher(wrapped: ByteArray): Cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
+            init(Cipher.DECRYPT_MODE, key ?: throw NoKeyException(), GCMParameterSpec(128, wrapped, 0, Wrapped.IV_LEN))
+        }
+    }
+
+    private class TestHost(override val model: AppModel) : VaultHost {
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        override fun launch(block: suspend AppModel.() -> Unit) {
+            scope.launch { model.block() }
+        }
+    }
+
+    private lateinit var host: TestHost
+
+    @Before fun start() {
+        val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.resolve("ui-test-${System.nanoTime()}")
+        val model = AppModel(CoreStore(dir.resolve("vault").path), SoftwareGuard(), { cipher, _, _ -> cipher }, Dispatchers.IO)
+        host = TestHost(model)
+        compose.enableAccessibilityChecks()
+        compose.setContent { HaliteVaultApp(host) }
+    }
+
+    private fun waitFor(text: String) = compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun setUpWithAnAccount() {
+        compose.onNodeWithText("Set up Halite Vault").performClick()
+        waitFor("No accounts yet")
+        compose.onAllNodesWithText("Add an account")[0].performClick()
+        compose.onNodeWithText("Setup link").performTextInput(link)
+        compose.onNodeWithText("Add account").performClick()
+    }
+
+    @Test fun theFirstAccountRequiresABackup() {
+        setUpWithAnAccount()
+        waitFor("Back up your accounts")
+        compose.onNodeWithText("Before you go on", substring = true).assertIsDisplayed()
+        // No way around it: no back arrow on the required backup.
+        assertEquals(0, compose.onAllNodesWithText("Cancel").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Backup passphrase").performTextInput("too short")
+        compose.onNodeWithText("Backup passphrase again").performTextInput("too short")
+        compose.onNodeWithText("Save to a file").performClick()
+        waitFor("Use at least 12 characters (a few words work well).")
+        compose.onNodeWithText("Backup passphrase again").performTextReplacement("something else entirely")
+        compose.onNodeWithText("Backup passphrase").performTextReplacement("correct horse battery staple")
+        compose.onNodeWithText("Save to a file").performClick()
+        waitFor("The two passphrases don't match.")
+        compose.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test fun codesSearchEditLockAndUnlock() {
+        setUpWithAnAccount()
+        waitFor("Back up your accounts")
+        compose.runOnIdle { host.model.backupDone() } // as if the file was saved
+        waitFor("GitHub")
+        compose.onNodeWithContentDescription("GitHub, me@example.net, code", substring = true).assertIsDisplayed()
+
+        // A second account: the banner says a backup is due.
+        compose.onNodeWithContentDescription("Add an account").performClick()
+        compose.onNodeWithText("Setup link").performTextInput(forge)
+        compose.onNodeWithText("Add account").performClick()
+        waitFor("Some accounts aren't in your backup yet.")
+
+        compose.onNodeWithText("Search accounts").performTextInput("forge")
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("GitHub").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Search accounts").performTextReplacement("")
+
+        compose.onNodeWithText("Edit").performClick()
+        compose.onNodeWithContentDescription("Edit GitHub, me@example.net").performClick()
+        compose.onNodeWithText("GitHub").performTextReplacement("GitHub Work")
+        compose.onNodeWithText("Save").performClick()
+        waitFor("GitHub Work")
+        compose.onRoot().tryPerformAccessibilityChecks()
+
+        compose.onNodeWithContentDescription("Lock").performClick()
+        // The locked screen asks at once; the stand-in prompt confirms, so it opens again.
+        waitFor("GitHub Work")
+        assertEquals(Phase.UNLOCKED, host.model.state.value.phase)
+    }
+}
