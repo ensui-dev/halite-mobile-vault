@@ -101,7 +101,9 @@ class VaultUiTest {
     private fun setUpWithAnAccount() {
         compose.onNodeWithText("Set up Halite Vault").performClick()
         waitFor("No accounts yet")
-        compose.onAllNodesWithText("Add an account")[0].performClick()
+        // One primary action on the empty screen: the button, no FAB beside it.
+        assertEquals(0, compose.onAllNodesWithContentDescription("Add an account").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Add an account").performClick()
         compose.onNodeWithText("Setup link").performTextInput(link)
         compose.onNodeWithText("Add account").performClick()
     }

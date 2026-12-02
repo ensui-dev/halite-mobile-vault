@@ -311,7 +311,10 @@ private fun Unlocked(vm: VaultHost) {
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { route = Route.ADD }) { Icon(Icons.Filled.Add, "Add an account") }
+            // One primary action per view: with no accounts, the empty state's button is it.
+            if (state.accountCount > 0) {
+                FloatingActionButton(onClick = { route = Route.ADD }) { Icon(Icons.Filled.Add, "Add an account") }
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { pad ->
