@@ -66,7 +66,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -88,8 +88,9 @@ import kotlinx.coroutines.launch
 /** Screens inside the unlocked vault. */
 private enum class Route { CODES, ADD, SCAN, EDIT, BACKUP, SETTINGS }
 
-/** Codes, versions and times: the system font with tabular digits (no bundled fonts). */
-private val tabular = TextStyle(fontFeatureSettings = "tnum")
+/** type.code.row (tokens): codes in list rows, titleLarge in the system monospace with tabular digits. */
+@Composable
+private fun codeRow() = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum")
 
 /** A screen's title: a heading for screen readers. */
 @Composable
@@ -393,7 +394,7 @@ private fun Unlocked(vm: VaultHost) {
                         headlineContent = { Text(account.title) },
                         supportingContent = { Text(account.account) },
                         trailingContent = {
-                            Text(shown, style = tabular, fontSize = 26.sp,
+                            Text(shown, style = codeRow(),
                                 color = if (secondsLeft <= 5) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                         },
                     )
