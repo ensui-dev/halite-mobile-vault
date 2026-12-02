@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window behind Compose: surface.page, so nothing flashes before the first frame. -->
+    <style name="Theme.HaliteVault" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/surface_page</item>
+    </style>
+    <color name="surface_page">#F6FAFB</color>
+</resources>

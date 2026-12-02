@@ -122,6 +122,7 @@ class BackupReminderWorker(context: Context, params: WorkerParameters) : Corouti
             val (title, text) = Reminder.text(state)
             val notification = NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
+                .setColor(context.getColor(R.color.ic_launcher_background)) // the mark's tile, slate-teal
                 .setContentTitle(title)
                 .setContentText(text)
                 .setContentIntent(tap)
