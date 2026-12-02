@@ -45,6 +45,11 @@ class AppModel(
     private val prompter: Prompter,
     private val io: CoroutineDispatcher,
     private val now: () -> Long = System::currentTimeMillis,
+    private val reminders: ReminderStore = object : ReminderStore {
+        private var s = ReminderState()
+        override fun load() = s
+        override fun save(state: ReminderState) { s = state }
+    },
 ) {
     private var vault: OpenVault? = null
     private var leftAt: Long? = null
@@ -54,14 +59,36 @@ class AppModel(
 
     private fun refresh() {
         val v = vault ?: return
+        val all = v.accounts("")
+        val need = v.backupNeed()
         _state.update {
             it.copy(
                 accounts = v.accounts(it.query),
-                accountCount = v.accounts("").size,
+                accountCount = all.size,
                 codes = v.codes(now() / 1000).associateBy { c -> c.id.toLong() },
-                backupNeed = v.backupNeed(),
+                backupNeed = need,
             )
         }
+        // What the locked-vault reminder check needs (DM9): no names, just whether and how many.
+        val r = reminders.load()
+        val notBackedUp = all.count { a -> a.id.toLong() !in r.backedUp }
+        val changed = need != BackupNeed.NONE
+        if (r.changed != changed || r.notBackedUp != notBackedUp) {
+            reminders.save(r.copy(changed = changed, notBackedUp = notBackedUp))
+        }
+    }
+
+    /** The backup reminder's switch (DM9: on by default). */
+    val remindersEnabled: Boolean get() = reminders.load().enabled
+
+    fun setRemindersEnabled(on: Boolean) {
+        reminders.save(reminders.load().copy(enabled = on))
+    }
+
+    /** Every account is in a backup now (saved, or restored from one). */
+    private fun backedUpNow() {
+        val ids = vault?.accounts("")?.map { it.id.toLong() }?.toSet() ?: return
+        reminders.save(reminders.load().copy(lastBackupAt = now(), backedUp = ids, changed = false, notBackedUp = 0))
     }
 
     /** New codes (call every second while the codes are on screen). */
@@ -204,6 +231,7 @@ class AppModel(
     /** The backup file is safely saved. */
     fun backupDone() {
         vault?.backupDone()
+        backedUpNow()
         refresh()
     }
 
@@ -221,6 +249,7 @@ class AppModel(
         vault?.lock()
         vault = null
         newVault("Restore your codes") { k, w -> store.createRestored(k, w) }
+        backedUpNow()
     }
 
     /** The app left the screen. */

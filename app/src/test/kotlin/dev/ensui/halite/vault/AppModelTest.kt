@@ -178,4 +178,32 @@ class AppModelTest {
         assertEquals(Phase.LOCKED, m.state.value.phase)
         assertTrue("the lock screen says why", m.state.value.lockedAfterAway)
     }
+
+    @Test fun theReminderStateFollowsBackups() = runTest {
+        var t = 5_000_000L
+        val reminders = object : ReminderStore {
+            var s = ReminderState()
+            override fun load() = s
+            override fun save(state: ReminderState) { s = state }
+        }
+        val store = FakeStore()
+        val m = AppModel(store, FakeGuard(), confirm, Dispatchers.Unconfined, { t }, reminders)
+        m.setup()
+        m.addLink("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP".toByteArray())
+        assertTrue(reminders.s.changed)
+        assertEquals(1, reminders.s.notBackedUp)
+
+        m.backupDone()
+        assertEquals(t, reminders.s.lastBackupAt)
+        assertEquals(0, reminders.s.notBackedUp)
+        assertTrue(!reminders.s.changed)
+
+        t += 1_000
+        m.addLink("otpauth://totp/Forge:ops?secret=KRSXG5CTMVRXEZLU".toByteArray())
+        assertEquals("only the new account counts", 1, reminders.s.notBackedUp)
+        assertTrue(reminders.s.changed)
+
+        m.setRemindersEnabled(false)
+        assertTrue(!m.remindersEnabled)
+    }
 }

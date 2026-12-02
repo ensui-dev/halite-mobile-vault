@@ -271,6 +271,9 @@ private fun Unlocked(vm: VaultHost) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
 
+    // The reminder was tapped: straight to the backup screen.
+    LaunchedEffect(Unit) { if (vm.takeOpenBackup()) route = Route.BACKUP }
+
     // The first account: a backup is required now (D30), no way around it.
     if (state.backupNeed == BackupNeed.FIRST && route != Route.BACKUP) route = Route.BACKUP
     BackHandler(enabled = route != Route.CODES && state.backupNeed != BackupNeed.FIRST) { route = Route.CODES }
@@ -517,7 +520,16 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
     var file by remember { mutableStateOf<ByteArray?>(null) }
     val name = "halite-backup-${LocalDate.now()}.halb"
 
+    // Asked when the person first saves a backup, not on first launch (DM9).
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
     fun finished() {
+        if (vm.model.remindersEnabled &&
+            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        dev.ensui.halite.vault.BackupReminderWorker.dismiss(context)
         vm.model.backupDone()
         pass = ""
         pass2 = ""
@@ -603,6 +615,18 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onDone: () -> Un
                     Text(if (state.backupNeed == BackupNeed.STALE) "Some accounts aren't in your backup yet." else "An encrypted copy of your accounts, protected by a passphrase.")
                 },
                 trailingContent = { TextButton(onClick = onBackup) { Text("Back up now") } },
+            )
+            var reminders by remember { mutableStateOf(vm.model.remindersEnabled) }
+            ListItem(
+                headlineContent = { Text("Backup reminders") },
+                supportingContent = { Text("At most once a month, when accounts aren't in your backup.") },
+                trailingContent = {
+                    Switch(
+                        checked = reminders,
+                        onCheckedChange = { reminders = it; vm.model.setRemindersEnabled(it) },
+                        modifier = Modifier.semantics { contentDescription = "Backup reminders" },
+                    )
+                },
             )
             ListItem(headlineContent = { Text("Halite Vault ${dev.ensui.halite.vault.BuildConfig.VERSION_NAME}") })
         }

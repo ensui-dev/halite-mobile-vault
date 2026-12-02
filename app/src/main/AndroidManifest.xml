@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Scanning setup QR codes (asked for when the scanner opens; never needed otherwise). -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- The monthly backup reminder (DM9), a local notification; asked when the first backup is saved. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!--
       No INTERNET permission: Halite Vault never goes online. allowBackup /
