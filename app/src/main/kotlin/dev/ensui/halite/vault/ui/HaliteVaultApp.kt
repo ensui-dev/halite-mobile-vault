@@ -619,7 +619,7 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onDone: () -> Un
             var reminders by remember { mutableStateOf(vm.model.remindersEnabled) }
             ListItem(
                 headlineContent = { Text("Backup reminders") },
-                supportingContent = { Text("At most once a month, when accounts aren't in your backup.") },
+                supportingContent = { Text("At most once a month, when changes aren't in your backup.") },
                 trailingContent = {
                     Switch(
                         checked = reminders,
