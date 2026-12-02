@@ -121,7 +121,7 @@ class BackupReminderWorker(context: Context, params: WorkerParameters) : Corouti
             val tap = PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val (title, text) = Reminder.text(state)
             val notification = NotificationCompat.Builder(context, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_dialog_info) // placeholder until the app marks exist
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setContentIntent(tap)
