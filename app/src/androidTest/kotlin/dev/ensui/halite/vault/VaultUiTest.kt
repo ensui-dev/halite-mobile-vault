@@ -3,7 +3,9 @@ package dev.ensui.halite.vault
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -69,6 +71,10 @@ class VaultUiTest {
     private lateinit var host: TestHost
 
     @Before fun start() {
+        // The Add screen opens the scanner on a phone with a camera; the permission dialog
+        // would cover the app under test, so the camera is allowed up front.
+        InstrumentationRegistry.getInstrumentation().uiAutomation
+            .grantRuntimePermission(InstrumentationRegistry.getInstrumentation().targetContext.packageName, android.Manifest.permission.CAMERA)
         val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.resolve("ui-test-${System.nanoTime()}")
         val model = AppModel(CoreStore(dir.resolve("vault").path), SoftwareGuard(), { cipher, _, _ -> cipher }, Dispatchers.IO)
         host = TestHost(model)
@@ -76,7 +82,21 @@ class VaultUiTest {
         compose.setContent { HaliteVaultApp(host) }
     }
 
-    private fun waitFor(text: String) = compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(text: String) = until { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+
+    /** Waits up to 10 s; on a timeout, logs what's on screen (the semantics tree) first. */
+    private fun until(condition: () -> Boolean) {
+        try {
+            compose.waitUntil(10_000, condition)
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            android.util.Log.e("VaultUiTest", compose.onRoot(useUnmergedTree = true).printToString())
+            throw e
+        }
+    }
+
+    /** Account rows read as one label ("GitHub, me@example.net, code …"), not as separate text. */
+    private fun rows(label: String) = compose.onAllNodesWithContentDescription(label, substring = true).fetchSemanticsNodes()
+    private fun waitForRow(label: String) = until { rows(label).isNotEmpty() }
 
     private fun setUpWithAnAccount() {
         compose.onNodeWithText("Set up Halite Vault").performClick()
@@ -106,8 +126,12 @@ class VaultUiTest {
     @Test fun codesSearchEditLockAndUnlock() {
         setUpWithAnAccount()
         waitFor("Back up your accounts")
-        compose.runOnIdle { host.model.backupDone() } // as if the file was saved
-        waitFor("GitHub")
+        // As if the file was saved (the system file picker can't be driven from here). Saving
+        // also leaves the screen; with the backup no longer required, its back arrow does that.
+        compose.runOnIdle { host.model.backupDone() }
+        until { compose.onAllNodesWithContentDescription("Cancel").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Cancel").performClick()
+        waitForRow("GitHub, me@example.net")
         compose.onNodeWithContentDescription("GitHub, me@example.net, code", substring = true).assertIsDisplayed()
 
         // A second account: the banner says a backup is due.
@@ -117,19 +141,19 @@ class VaultUiTest {
         waitFor("Some accounts aren't in your backup yet.")
 
         compose.onNodeWithText("Search accounts").performTextInput("forge")
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("GitHub").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) { rows("GitHub, me@example.net").isEmpty() }
         compose.onNodeWithText("Search accounts").performTextReplacement("")
 
         compose.onNodeWithText("Edit").performClick()
         compose.onNodeWithContentDescription("Edit GitHub, me@example.net").performClick()
         compose.onNodeWithText("GitHub").performTextReplacement("GitHub Work")
         compose.onNodeWithText("Save").performClick()
-        waitFor("GitHub Work")
+        waitForRow("GitHub Work")
         compose.onRoot().tryPerformAccessibilityChecks()
 
         compose.onNodeWithContentDescription("Lock").performClick()
         // The locked screen asks at once; the stand-in prompt confirms, so it opens again.
-        waitFor("GitHub Work")
+        waitForRow("GitHub Work")
         assertEquals(Phase.UNLOCKED, host.model.state.value.phase)
     }
 }
