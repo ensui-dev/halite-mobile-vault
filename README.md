@@ -1,6 +1,6 @@
-# Halite Authenticator
+# Halite Vault
 
-Two-factor codes in an encrypted vault on your phone, part of the Halite suite. Works on
+Two-factor codes, encrypted on your phone, part of the Halite suite. Works on
 its own, offline: no account, no server, no internet permission.
 
 **Status: N1 (Android, M1 parity), in progress.** Native: Jetpack Compose on Android

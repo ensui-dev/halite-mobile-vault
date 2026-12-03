@@ -13,7 +13,7 @@ dependencyResolutionManagement {
         // The Halite mobile core (decision D58): GitHub Packages, with a read-only token.
         maven {
             name = "HaliteCore"
-            url = uri("https://maven.pkg.github.com/ensui-dev/halite-app")
+            url = uri("https://maven.pkg.github.com/ensui-dev/halite-mobile-core")
             credentials {
                 username = System.getenv("HALITE_PACKAGES_USER") ?: "token"
                 password = System.getenv("HALITE_PACKAGES_TOKEN") ?: ""
@@ -24,5 +24,5 @@ dependencyResolutionManagement {
         mavenLocal { content { includeGroup("dev.ensui.halite") } }
     }
 }
-rootProject.name = "halite-authenticator"
+rootProject.name = "halite-vault"
 include(":app")

@@ -1,4 +1,4 @@
-package dev.ensui.halite.authenticator
+package dev.ensui.halite.vault
 
 import dev.ensui.halite.core.AccountInfo
 import dev.ensui.halite.core.BackupNeed
@@ -27,22 +27,29 @@ data class UiState(
     val backupNeed: BackupNeed = BackupNeed.NONE,
     /** Accounts in the vault (the list may be filtered by the search). */
     val accountCount: Int = 0,
+    /** The last lock was the 1-minute auto-lock (the lock screen says so). */
+    val lockedAfterAway: Boolean = false,
 )
 
 /** How long the app may stay in the background before it locks itself (decision D31). */
 const val AUTO_LOCK_AFTER_MS = 60_000L
 
 /**
- * The authenticator's logic, without any UI: the vault's phases, the system prompt around
+ * Halite Vault's logic, without any UI: the phases, the system prompt around
  * the Keystore key, and the account operations, on the Rust core. Slow work (the core's
  * Argon2id, file I/O) runs on [io].
  */
-class AuthenticatorModel(
+class AppModel(
     private val store: Store,
     private val guard: KeyGuard,
     private val prompter: Prompter,
     private val io: CoroutineDispatcher,
     private val now: () -> Long = System::currentTimeMillis,
+    private val reminders: ReminderStore = object : ReminderStore {
+        private var s = ReminderState()
+        override fun load() = s
+        override fun save(state: ReminderState) { s = state }
+    },
 ) {
     private var vault: OpenVault? = null
     private var leftAt: Long? = null
@@ -52,14 +59,36 @@ class AuthenticatorModel(
 
     private fun refresh() {
         val v = vault ?: return
+        val all = v.accounts("")
+        val need = v.backupNeed()
         _state.update {
             it.copy(
                 accounts = v.accounts(it.query),
-                accountCount = v.accounts("").size,
+                accountCount = all.size,
                 codes = v.codes(now() / 1000).associateBy { c -> c.id.toLong() },
-                backupNeed = v.backupNeed(),
+                backupNeed = need,
             )
         }
+        // What the locked-vault reminder check needs (DM9): no names, just whether and how many.
+        val r = reminders.load()
+        val notBackedUp = all.count { a -> a.id.toLong() !in r.backedUp }
+        val changed = need != BackupNeed.NONE
+        if (r.changed != changed || r.notBackedUp != notBackedUp) {
+            reminders.save(r.copy(changed = changed, notBackedUp = notBackedUp))
+        }
+    }
+
+    /** The backup reminder's switch (DM9: on by default). */
+    val remindersEnabled: Boolean get() = reminders.load().enabled
+
+    fun setRemindersEnabled(on: Boolean) {
+        reminders.save(reminders.load().copy(enabled = on))
+    }
+
+    /** Every account is in a backup now (saved, or restored from one). */
+    private fun backedUpNow() {
+        val ids = vault?.accounts("")?.map { it.id.toLong() }?.toSet() ?: return
+        reminders.save(reminders.load().copy(lastBackupAt = now(), backedUp = ids, changed = false, notBackedUp = 0))
     }
 
     /** New codes (call every second while the codes are on screen). */
@@ -110,7 +139,7 @@ class AuthenticatorModel(
     /** Unlock: the prompt opens the wrapped key, the core opens the vault. */
     suspend fun unlock() = guardedBusy {
         val wrapped = withContext(io) { store.wrappedKey() }
-        val cipher = prompter.authenticate(guard.unwrapCipher(wrapped), "Unlock Halite Authenticator", null)
+        val cipher = prompter.authenticate(guard.unwrapCipher(wrapped), "Unlock Halite Vault", null)
         val out = ByteArray(wrapped.size)
         try {
             val len = Wrapped.open(cipher, wrapped, out)
@@ -137,10 +166,12 @@ class AuthenticatorModel(
     }
 
     /** Locks: the core wipes the key and the accounts; nothing stays on screen. */
-    fun lock() {
+    fun lock() = lock(afterAway = false)
+
+    private fun lock(afterAway: Boolean) {
         vault?.lock()
         vault = null
-        _state.value = UiState(phase = if (store.exists()) Phase.LOCKED else Phase.SETUP)
+        _state.value = UiState(phase = if (store.exists()) Phase.LOCKED else Phase.SETUP, lockedAfterAway = afterAway)
     }
 
     /** Deletes the vault and its key (after the person confirmed). */
@@ -153,7 +184,7 @@ class AuthenticatorModel(
 
     /** Adds a pasted link (its bytes are wiped here once added). Returns an error to show, or null. */
     fun addLink(link: ByteArray): String? = try {
-        vault?.addLink(link) ?: return "Halite Authenticator is locked."
+        vault?.addLink(link) ?: return "Halite Vault is locked."
         refresh()
         null
     } catch (e: CoreException) {
@@ -189,7 +220,7 @@ class AuthenticatorModel(
 
     /** An encrypted backup (Argon2id, on [io]); the passphrase bytes are wiped afterwards. */
     suspend fun backup(passphrase: ByteArray): Result<ByteArray> = try {
-        val v = vault ?: return Result.failure(Exception("Halite Authenticator is locked."))
+        val v = vault ?: return Result.failure(Exception("Halite Vault is locked."))
         Result.success(withContext(io) { v.backup(passphrase) })
     } catch (e: CoreException) {
         Result.failure(e)
@@ -200,6 +231,7 @@ class AuthenticatorModel(
     /** The backup file is safely saved. */
     fun backupDone() {
         vault?.backupDone()
+        backedUpNow()
         refresh()
     }
 
@@ -217,6 +249,7 @@ class AuthenticatorModel(
         vault?.lock()
         vault = null
         newVault("Restore your codes") { k, w -> store.createRestored(k, w) }
+        backedUpNow()
     }
 
     /** The app left the screen. */
@@ -229,7 +262,7 @@ class AuthenticatorModel(
         val left = leftAt ?: return false
         leftAt = null
         if (vault != null && now() - left >= AUTO_LOCK_AFTER_MS) {
-            lock()
+            lock(afterAway = true)
             return true
         }
         return false

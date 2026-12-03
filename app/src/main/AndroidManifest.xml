@@ -4,19 +4,22 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Scanning setup QR codes (asked for when the scanner opens; never needed otherwise). -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- The monthly backup reminder (DM9), a local notification; asked when the first backup is saved. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!--
-      No INTERNET permission: the authenticator never goes online. allowBackup /
+      No INTERNET permission: Halite Vault never goes online. allowBackup /
       dataExtractionRules: the vault never leaves the phone through Android's backups; the
       encrypted export is the backup.
     -->
     <application
         android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.HaliteVault">
         <activity
             android:name=".MainActivity"
             android:exported="true"

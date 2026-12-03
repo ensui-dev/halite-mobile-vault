@@ -1,4 +1,4 @@
-package dev.ensui.halite.authenticator
+package dev.ensui.halite.vault
 
 import android.app.KeyguardManager
 import android.content.Context
@@ -18,11 +18,11 @@ import javax.crypto.spec.GCMParameterSpec
 /** Whether the device can protect the vault key with the user's authentication. */
 enum class Availability { READY, NO_SCREEN_LOCK, UNAVAILABLE }
 
-/** The vault key's hardware key was invalidated (new biometrics): restore from the backup. */
-class KeyInvalidatedException : Exception("New fingerprints or faces were added to this device, so the vault key no longer works.")
+/** The hardware key was invalidated (new biometrics): restore from the backup. */
+class KeyInvalidatedException : Exception("New fingerprints or faces were added to this phone, so Halite Vault's key no longer works.")
 
 /** There is no vault key in the Keystore. */
-class NoKeyException : Exception("The vault key is missing.")
+class NoKeyException : Exception("Halite Vault's key is missing.")
 
 /**
  * The hardware key that wraps the vault's data key. Every use needs the user's fingerprint,
@@ -55,7 +55,7 @@ object Wrapped {
 
 /** The Android Keystore implementation: AES-256-GCM, StrongBox when the device has it. */
 class AndroidKeyGuard(private val context: Context) : KeyGuard {
-    private val alias = "halite-authenticator-vault-key"
+    private val alias = "halite-vault-key"
 
     private fun keyStore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 

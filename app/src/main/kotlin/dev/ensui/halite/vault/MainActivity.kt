@@ -1,4 +1,4 @@
-package dev.ensui.halite.authenticator
+package dev.ensui.halite.vault
 
 import android.app.Application
 import android.os.Bundle
@@ -11,27 +11,42 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.viewModelScope
-import dev.ensui.halite.authenticator.ui.AuthenticatorApp
+import dev.ensui.halite.vault.ui.HaliteVaultApp
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
+/** What the screens need: the model, and a way to run its suspending steps. */
+interface VaultHost {
+    val model: AppModel
+    fun launch(block: suspend AppModel.() -> Unit)
+
+    /** Whether to open the backup screen (the reminder was tapped); reading it clears it. */
+    fun takeOpenBackup(): Boolean = false
+}
+
 /** Holds the model across configuration changes; the activity lends it the prompt. */
-class AppViewModel(app: Application) : AndroidViewModel(app) {
+class AppViewModel(app: Application) : AndroidViewModel(app), VaultHost {
     private var activity = WeakReference<FragmentActivity>(null)
 
-    val model = AuthenticatorModel(
+    override val model = AppModel(
         store = CoreStore(app.filesDir.resolve("vault").path),
         guard = AndroidKeyGuard(app),
         prompter = BiometricPrompter { activity.get() ?: error("No screen to show the prompt on.") },
         io = Dispatchers.IO,
+        reminders = PrefsReminderStore(app),
     )
+
+    /** The reminder was tapped: show the backup screen once unlocked. */
+    var openBackup = false
 
     fun attach(host: FragmentActivity) {
         activity = WeakReference(host)
     }
 
-    fun launch(block: suspend AuthenticatorModel.() -> Unit) {
+    override fun takeOpenBackup(): Boolean = openBackup.also { openBackup = false }
+
+    override fun launch(block: suspend AppModel.() -> Unit) {
         viewModelScope.launch { model.block() }
     }
 
@@ -45,6 +60,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
  * is Compose. Codes are on screen: no screenshots, no preview in the recent-apps view.
  */
 class MainActivity : FragmentActivity() {
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == BackupReminderWorker.OPEN_BACKUP) viewModel.openBackup = true
+    }
+
     private val viewModel: AppViewModel by lazy {
         androidx.lifecycle.ViewModelProvider(this)[AppViewModel::class.java]
     }
@@ -64,6 +84,8 @@ class MainActivity : FragmentActivity() {
             }
         })
 
-        setContent { AuthenticatorApp(viewModel) }
+        BackupReminderWorker.schedule(this)
+        if (intent?.action == BackupReminderWorker.OPEN_BACKUP) viewModel.openBackup = true
+        setContent { HaliteVaultApp(viewModel) }
     }
 }

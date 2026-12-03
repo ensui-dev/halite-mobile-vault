@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.HaliteVault" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/surface_page</item>
+    </style>
+    <color name="surface_page">#0A1214</color>
+</resources>
