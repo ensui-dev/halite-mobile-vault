@@ -641,7 +641,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
     var file by remember { mutableStateOf<ByteArray?>(null) }
-    var confirmRemove by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val state by vm.model.state.collectAsState()
     val name = "halite-backup-${LocalDate.now()}.halb"
 
@@ -719,27 +719,29 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
                 }
             }) { Text("Share…") }
             if (required) {
-                TextButton(onClick = { confirmRemove = true }, enabled = !working, modifier = Modifier.fillMaxWidth()) {
-                    Text("Remove this account instead")
+                // Vault entries are deleted, and the button names the service (glossary, D11).
+                val only = state.accounts.singleOrNull()
+                TextButton(onClick = { confirmDelete = true }, enabled = !working, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (only != null) "Delete ${only.title} instead" else "Delete these accounts instead")
                 }
             }
             Spacer(Modifier.height(8.dp))
         }
     }
-    if (confirmRemove) {
-        val title = state.accounts.singleOrNull()?.title
+    if (confirmDelete) {
+        val only = state.accounts.singleOrNull()
         AlertDialog(
-            onDismissRequest = { confirmRemove = false },
-            title = { ScreenTitle(if (title != null) "Remove $title?" else "Remove these accounts?") },
+            onDismissRequest = { confirmDelete = false },
+            title = { ScreenTitle(if (only != null) "Delete ${only.title} (${only.account})?" else "Delete these accounts?") },
             text = { Text("You'll need the service's setup link or QR code again to add it back.") },
             confirmButton = {
                 TextButton(onClick = {
-                    confirmRemove = false
-                    error = vm.model.removeUnbackedUp()
+                    confirmDelete = false
+                    error = vm.model.deleteUnbackedUp()
                     if (error == null) onDone()
-                }) { Text("Remove") }
+                }) { Text(if (only != null) "Delete ${only.title}" else "Delete accounts", color = Halite.colors.danger) }
             },
-            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
 }

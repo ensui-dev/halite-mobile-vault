@@ -232,13 +232,13 @@ class AppModelTest {
         assertTrue(m.state.value.next.isEmpty())
     }
 
-    @Test fun theFirstBackupsWayOutRemovesTheAccount() = runTest {
+    @Test fun theFirstBackupsWayOutDeletesTheAccount() = runTest {
         val m = model(FakeStore(), FakeGuard())
         m.setup()
         m.addLink("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP".toByteArray())
         assertEquals(BackupNeed.FIRST, m.state.value.backupNeed)
 
-        assertNull(m.removeUnbackedUp())
+        assertNull(m.deleteUnbackedUp())
         assertEquals(0, m.state.value.accountCount)
         assertEquals("nothing to back up any more", BackupNeed.NONE, m.state.value.backupNeed)
     }
@@ -250,7 +250,7 @@ class AppModelTest {
         m.backupDone()
         m.addLink("otpauth://totp/GitLab:me?secret=JBSWY3DPEHPK3PXP".toByteArray())
         assertEquals(BackupNeed.STALE, m.state.value.backupNeed)
-        assertNull(m.removeUnbackedUp())
+        assertNull(m.deleteUnbackedUp())
         assertEquals("only the required first backup has this way out", 2, m.state.value.accountCount)
     }
 }

@@ -171,12 +171,12 @@ class VaultUiTest {
         assertEquals(Phase.UNLOCKED, host.model.state.value.phase)
     }
 
-    @Test fun theFirstBackupsOnlyWayOutRemovesTheAccount() {
+    @Test fun theFirstBackupsOnlyWayOutDeletesTheAccount() {
         setUpWithAnAccount()
         waitFor("Back up your accounts")
-        compose.onNodeWithText("Remove this account instead").performClick()
-        waitFor("Remove GitHub?")
-        compose.onNodeWithText("Remove").performClick()
+        compose.onNodeWithText("Delete GitHub instead").performClick()
+        waitFor("Delete GitHub (me@example.net)?")
+        compose.onNodeWithText("Delete GitHub").performClick()
         waitFor("No accounts yet")
         assertEquals(0, host.model.state.value.accountCount)
     }
@@ -184,8 +184,8 @@ class VaultUiTest {
     @Test fun deletingAllAccountsNeedsTypingDelete() {
         setUpWithAnAccount()
         waitFor("Back up your accounts")
-        compose.onNodeWithText("Remove this account instead").performClick()
-        compose.onNodeWithText("Remove").performClick()
+        compose.onNodeWithText("Delete GitHub instead").performClick()
+        compose.onNodeWithText("Delete GitHub").performClick()
         waitFor("No accounts yet")
         compose.onNodeWithContentDescription("Settings").performClick()
         compose.onNodeWithText("Delete all accounts and start over…").performClick()

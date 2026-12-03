@@ -232,10 +232,10 @@ class AppModel(
     }
 
     /**
-     * The required first backup's only way out (DM12): removes the accounts it would back up
+     * The required first backup's only way out (DM12): deletes the accounts it would back up
      * (just added, so the service's setup code can add them again). Returns an error, or null.
      */
-    fun removeUnbackedUp(): String? = try {
+    fun deleteUnbackedUp(): String? = try {
         val v = vault ?: return "Halite Vault is locked."
         if (v.backupNeed() == BackupNeed.FIRST) v.accounts("").forEach { v.remove(it.id.toLong()) }
         refresh()
