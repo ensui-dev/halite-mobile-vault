@@ -269,6 +269,9 @@ class AppModelTest {
         val merged = m.mergeRestored().getOrThrow()
         assertEquals("Added 2 accounts. 1 was already here.", merged.sentence())
         assertEquals("the list shows the new accounts", 3, m.state.value.accountCount)
+        assertEquals("the new ones are highlighted on Accounts", setOf(2L, 3L), m.state.value.highlighted)
+        m.highlightShown()
+        assertTrue(m.state.value.highlighted.isEmpty())
         assertEquals(Phase.UNLOCKED, m.state.value.phase)
     }
 

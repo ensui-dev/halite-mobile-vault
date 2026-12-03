@@ -1,5 +1,11 @@
 package dev.ensui.halite.vault.ui
 
+import dev.ensui.halite.ui.HaliteMotion
+import android.provider.Settings
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
@@ -94,6 +100,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Screens inside the unlocked vault. */
+/** Pattern 14: a just-added row stays highlighted this long, then fades over [HIGHLIGHT_FADE_MS]. */
+private const val HIGHLIGHT_HOLD_MS = 1_500L
+private const val HIGHLIGHT_FADE_MS = 1_000L
+
 private enum class Route { CODES, ADD, SCAN, KEY, EDIT, BACKUP, SETTINGS, RESTORE }
 
 /** type.code.row (tokens; owner W-S8-4): codes in list rows, titleLarge in the default font, semibold, tabular figures. */
@@ -266,7 +276,7 @@ private fun DeleteAllDialog(count: Int?, onDismiss: () -> Unit, onConfirm: () ->
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onCancel: () -> Unit) {
+private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () -> Unit = {}, onCancel: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var file by remember { mutableStateOf<ByteArray?>(null) }
@@ -292,11 +302,12 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onCancel: () 
         Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             merged?.let { sentence ->
                 Text(sentence, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                Button(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+                // To Accounts, where what arrived is highlighted (pattern 14).
+                Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Done") }
                 return@Column
             }
             Text(
-                if (merging) "Choose a backup file, then type its passphrase. Accounts already on this phone aren't added twice."
+                if (merging) "Choose a backup file, then enter its passphrase. Accounts already on this phone aren't added twice."
                 else "Choose your backup file, then type its passphrase.",
             )
             OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
@@ -369,7 +380,7 @@ private fun Unlocked(vm: VaultHost) {
             onRestore = { route = Route.RESTORE },
             onDone = { route = Route.CODES },
         )
-        Route.RESTORE -> return RestoreScreen(vm, merging = true) { route = Route.SETTINGS }
+        Route.RESTORE -> return RestoreScreen(vm, merging = true, onDone = { route = Route.CODES }) { route = Route.SETTINGS }
         Route.CODES -> {}
     }
 
@@ -440,8 +451,26 @@ private fun Unlocked(vm: VaultHost) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            if (state.highlighted.isNotEmpty()) {
+                LaunchedEffect(state.highlighted) {
+                    delay(HIGHLIGHT_HOLD_MS + HIGHLIGHT_FADE_MS)
+                    vm.model.highlightShown()
+                }
+            }
+            val reduceMotion = remember {
+                Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+            }
             LazyColumn {
                 items(state.accounts, key = { it.id.toLong() }) { account ->
+                    val fresh = account.id.toLong() in state.highlighted
+                    val glow = remember { Animatable(if (fresh) 1f else 0f) }
+                    LaunchedEffect(fresh) {
+                        if (fresh) {
+                            glow.snapTo(1f)
+                            delay(HIGHLIGHT_HOLD_MS)
+                            glow.animateTo(0f, tween(if (reduceMotion) HaliteMotion.REDUCED_MS else HIGHLIGHT_FADE_MS.toInt()))
+                        }
+                    }
                     val code = state.codes[account.id.toLong()]
                     val hidden = hideCodes && revealed != account.id.toLong()
                     val next = if (editMode || hidden) null else state.next[account.id.toLong()]
@@ -490,6 +519,9 @@ private fun Unlocked(vm: VaultHost) {
                                     else -> copy()
                                 }
                             },
+                        colors = ListItemDefaults.colors(
+                            containerColor = lerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primaryContainer, glow.value),
+                        ),
                         leadingContent = { LetterTile(account.title) },
                         headlineContent = { Text(account.title) },
                         supportingContent = { Text(account.account) },
