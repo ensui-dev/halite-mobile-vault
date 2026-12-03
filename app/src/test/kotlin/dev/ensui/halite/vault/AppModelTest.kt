@@ -47,7 +47,11 @@ class AppModelTest {
         var made = false
         var locked = false
         override fun accounts(query: String) = items.filter { it.title.contains(query, ignoreCase = true) }
-        override fun codes(unixTime: Long) = items.map { CodeInfo(it.id, "123 456", "123456", 30u) }
+        // A new code every 30 s: the window number, so a test can tell this code from the next.
+        override fun codes(unixTime: Long) = items.map {
+            val w = "%06d".format(unixTime / 30 % 1_000_000)
+            CodeInfo(it.id, "${w.take(3)} ${w.drop(3)}", w, (30 - unixTime % 30).toUInt())
+        }
         override fun addLink(link: ByteArray): Long {
             val text = String(link)
             require(text.startsWith("otpauth://")) { "not a link" }
@@ -205,5 +209,48 @@ class AppModelTest {
 
         m.setRemindersEnabled(false)
         assertTrue(!m.remindersEnabled)
+    }
+
+    @Test fun theNextCodeShowsInTheLastFiveSeconds() = runTest {
+        var t = 30_000L * 1000 // the start of a 30 s window, in ms
+        val m = model(FakeStore(), FakeGuard()) { t }
+        m.setup()
+        m.addLink("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP".toByteArray())
+        assertTrue("not yet", m.state.value.next.isEmpty())
+
+        t += 25_000 // 5 s left
+        m.tick()
+        val now = m.state.value.codes.values.single()
+        val next = m.state.value.next.values.single()
+        assertEquals(5u, now.secondsLeft)
+        assertEquals("the code the next window brings", "%06d".format((t / 1000 + 5) / 30 % 1_000_000), next.digits)
+        assertTrue(now.digits != next.digits)
+
+        t += 5_000 // the new window: the next code is now the code
+        m.tick()
+        assertEquals(next.digits, m.state.value.codes.values.single().digits)
+        assertTrue(m.state.value.next.isEmpty())
+    }
+
+    @Test fun theFirstBackupsWayOutRemovesTheAccount() = runTest {
+        val m = model(FakeStore(), FakeGuard())
+        m.setup()
+        m.addLink("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP".toByteArray())
+        assertEquals(BackupNeed.FIRST, m.state.value.backupNeed)
+
+        assertNull(m.removeUnbackedUp())
+        assertEquals(0, m.state.value.accountCount)
+        assertEquals("nothing to back up any more", BackupNeed.NONE, m.state.value.backupNeed)
+    }
+
+    @Test fun theWayOutDoesNothingOnceThereIsABackup() = runTest {
+        val m = model(FakeStore(), FakeGuard())
+        m.setup()
+        m.addLink("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP".toByteArray())
+        m.backupDone()
+        m.addLink("otpauth://totp/GitLab:me?secret=JBSWY3DPEHPK3PXP".toByteArray())
+        assertEquals(BackupNeed.STALE, m.state.value.backupNeed)
+        assertNull(m.removeUnbackedUp())
+        assertEquals("only the required first backup has this way out", 2, m.state.value.accountCount)
     }
 }

@@ -2,6 +2,11 @@ package dev.ensui.halite.vault
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -82,7 +87,8 @@ class VaultUiTest {
         compose.setContent { HaliteVaultApp(host) }
     }
 
-    private fun waitFor(text: String) = until { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(text: String, substring: Boolean = false) =
+        until { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
 
     /** Waits up to 10 s; on a timeout, logs what's on screen (the semantics tree) first. */
     private fun until(condition: () -> Boolean) {
@@ -101,12 +107,18 @@ class VaultUiTest {
     private fun setUpWithAnAccount() {
         compose.onNodeWithText("Set up Halite Vault").performClick()
         waitFor("No accounts yet")
-        // One primary action on the empty screen: the button, no FAB beside it.
-        assertEquals(0, compose.onAllNodesWithContentDescription("Add an account").fetchSemanticsNodes().size)
-        compose.onNodeWithText("Add an account").performClick()
-        compose.onNodeWithText("Setup link").performTextInput(link)
-        compose.onNodeWithText("Add account").performClick()
+        // One primary action on the empty screen (DM15): its own buttons, no "Add account" FAB.
+        assertEquals(0, compose.onAllNodesWithText("Add account").fetchSemanticsNodes().size)
+        // The first account from a setup key typed by hand (spaces and case don't matter).
+        compose.onNodeWithText("Enter a setup key instead").performClick()
+        compose.onNodeWithText("Service").performTextInput("GitHub")
+        compose.onNodeWithText("Account").performTextInput("me@example.net")
+        compose.onNodeWithText("Setup key").performTextInput("jbsw y3dp ehpk 3pxp")
+        addButton().performClick()
     }
+
+    /** The "Add account" button (the Add screen's title says it too). */
+    private fun addButton() = compose.onAllNodes(hasText("Add account") and hasClickAction()).onFirst()
 
     @Test fun theFirstAccountRequiresABackup() {
         setUpWithAnAccount()
@@ -137,9 +149,9 @@ class VaultUiTest {
         compose.onNodeWithContentDescription("GitHub, me@example.net, code", substring = true).assertIsDisplayed()
 
         // A second account: the banner says a backup is due.
-        compose.onNodeWithContentDescription("Add an account").performClick()
+        addButton().performClick() // the extended FAB
         compose.onNodeWithText("Setup link").performTextInput(forge)
-        compose.onNodeWithText("Add account").performClick()
+        addButton().performClick()
         waitFor("Some accounts aren't in your backup yet.")
 
         compose.onNodeWithText("Search accounts").performTextInput("forge")
@@ -157,5 +169,32 @@ class VaultUiTest {
         // The locked screen asks at once; the stand-in prompt confirms, so it opens again.
         waitForRow("GitHub Work")
         assertEquals(Phase.UNLOCKED, host.model.state.value.phase)
+    }
+
+    @Test fun theFirstBackupsOnlyWayOutRemovesTheAccount() {
+        setUpWithAnAccount()
+        waitFor("Back up your accounts")
+        compose.onNodeWithText("Remove this account instead").performClick()
+        waitFor("Remove GitHub?")
+        compose.onNodeWithText("Remove").performClick()
+        waitFor("No accounts yet")
+        assertEquals(0, host.model.state.value.accountCount)
+    }
+
+    @Test fun deletingAllAccountsNeedsTypingDelete() {
+        setUpWithAnAccount()
+        waitFor("Back up your accounts")
+        compose.onNodeWithText("Remove this account instead").performClick()
+        compose.onNodeWithText("Remove").performClick()
+        waitFor("No accounts yet")
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("Delete all accounts and start over…").performClick()
+        waitFor("Type “delete” to confirm", substring = true)
+        compose.onNodeWithText("Delete all accounts").assertIsNotEnabled()
+        compose.onNodeWithText("Type “delete”").performTextInput("delet")
+        compose.onNodeWithText("Delete all accounts").assertIsNotEnabled()
+        compose.onNodeWithText("Type “delete”").performTextReplacement("delete")
+        compose.onNodeWithText("Delete all accounts").assertIsEnabled().performClick()
+        until { host.model.state.value.phase == Phase.SETUP }
     }
 }
