@@ -1,5 +1,6 @@
 package dev.ensui.halite.vault.ui
 
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import dev.ensui.halite.ui.HaliteMotion
 import android.provider.Settings
 import androidx.compose.ui.graphics.lerp
@@ -100,9 +101,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Screens inside the unlocked vault. */
-/** Pattern 14: a just-added row stays highlighted this long, then fades over [HIGHLIGHT_FADE_MS]. */
-private const val HIGHLIGHT_HOLD_MS = 1_500L
-private const val HIGHLIGHT_FADE_MS = 1_000L
+/** Pattern 14: a just-added row's accent.subtle tint fades out over this long, starting at once. */
+private const val HIGHLIGHT_FADE_MS = 2_000
 
 private enum class Route { CODES, ADD, SCAN, KEY, EDIT, BACKUP, SETTINGS, RESTORE }
 
@@ -453,7 +453,7 @@ private fun Unlocked(vm: VaultHost) {
             )
             if (state.highlighted.isNotEmpty()) {
                 LaunchedEffect(state.highlighted) {
-                    delay(HIGHLIGHT_HOLD_MS + HIGHLIGHT_FADE_MS)
+                    delay(HIGHLIGHT_FADE_MS.toLong())
                     vm.model.highlightShown()
                 }
             }
@@ -467,8 +467,9 @@ private fun Unlocked(vm: VaultHost) {
                     LaunchedEffect(fresh) {
                         if (fresh) {
                             glow.snapTo(1f)
-                            delay(HIGHLIGHT_HOLD_MS)
-                            glow.animateTo(0f, tween(if (reduceMotion) HaliteMotion.REDUCED_MS else HIGHLIGHT_FADE_MS.toInt()))
+                            // Eased like motion.state (critically damped: no overshoot), stretched to
+                            // 2 s; a spring has no duration, and motion.state settles in about 0.2 s.
+                            glow.animateTo(0f, tween(if (reduceMotion) HaliteMotion.REDUCED_MS else HIGHLIGHT_FADE_MS, easing = LinearOutSlowInEasing))
                         }
                     }
                     val code = state.codes[account.id.toLong()]
@@ -520,7 +521,7 @@ private fun Unlocked(vm: VaultHost) {
                                 }
                             },
                         colors = ListItemDefaults.colors(
-                            containerColor = lerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primaryContainer, glow.value),
+                            containerColor = lerp(MaterialTheme.colorScheme.surface, Halite.colors.accentSubtle, glow.value),
                         ),
                         leadingContent = { LetterTile(account.title) },
                         headlineContent = { Text(account.title) },
