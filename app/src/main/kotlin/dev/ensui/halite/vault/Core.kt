@@ -33,6 +33,7 @@ data class Merged(val added: Int, val alreadyHere: Int) {
     fun sentence(): String {
         val accounts = { n: Int -> if (n == 1) "1 account" else "$n accounts" }
         return when {
+            added == 0 && alreadyHere == 0 -> "This backup has no accounts."
             added == 0 && alreadyHere == 1 -> "That account was already here."
             added == 0 -> "All ${accounts(alreadyHere)} were already here."
             alreadyHere == 0 -> "Added ${accounts(added)}."

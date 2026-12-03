@@ -277,5 +277,6 @@ class AppModelTest {
         assertEquals("Added 3 accounts. 2 were already here.", Merged(3, 2).sentence())
         assertEquals("That account was already here.", Merged(0, 1).sentence())
         assertEquals("All 4 accounts were already here.", Merged(0, 4).sentence())
+        assertEquals("an empty backup (made before any account)", "This backup has no accounts.", Merged(0, 0).sentence())
     }
 }
