@@ -98,6 +98,12 @@ class AppModelTest {
         }
         override fun readBackup(file: ByteArray, passphrase: ByteArray) = 1
         override fun createRestored(dataKey: ByteArray, wrappedKey: ByteArray) = create(dataKey, wrappedKey)
+        var mergeResult = Merged(added = 2, alreadyHere = 1)
+        override fun mergeRestored(into: OpenVault): Merged {
+            val v = into as FakeVault
+            repeat(mergeResult.added) { v.addLink("otpauth://totp/Merged$it:me?secret=JBSWY3DPEHPK3PXP".toByteArray()) }
+            return mergeResult
+        }
         override fun delete() {
             wrapped = null
             vault = null
@@ -252,5 +258,24 @@ class AppModelTest {
         assertEquals(BackupNeed.STALE, m.state.value.backupNeed)
         assertNull(m.deleteUnbackedUp())
         assertEquals("only the required first backup has this way out", 2, m.state.value.accountCount)
+    }
+
+    @Test fun restoringFromSettingsAddsWhatIsNew() = runTest {
+        val store = FakeStore()
+        val m = model(store, FakeGuard())
+        m.setup()
+        m.addLink("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP".toByteArray())
+        assertEquals(1, m.readBackup("file".toByteArray(), "passphrase".toByteArray()).getOrThrow())
+        val merged = m.mergeRestored().getOrThrow()
+        assertEquals("Added 2 accounts. 1 was already here.", merged.sentence())
+        assertEquals("the list shows the new accounts", 3, m.state.value.accountCount)
+        assertEquals(Phase.UNLOCKED, m.state.value.phase)
+    }
+
+    @Test fun mergeSentences() {
+        assertEquals("Added 1 account.", Merged(1, 0).sentence())
+        assertEquals("Added 3 accounts. 2 were already here.", Merged(3, 2).sentence())
+        assertEquals("That account was already here.", Merged(0, 1).sentence())
+        assertEquals("All 4 accounts were already here.", Merged(0, 4).sentence())
     }
 }

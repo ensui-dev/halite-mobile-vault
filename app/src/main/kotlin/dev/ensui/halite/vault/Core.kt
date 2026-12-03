@@ -21,7 +21,24 @@ interface Store {
     /** Reads a backup (slow: Argon2id) and returns its account count, kept for [createRestored]. */
     fun readBackup(file: ByteArray, passphrase: ByteArray): Int
     fun createRestored(dataKey: ByteArray, wrappedKey: ByteArray): OpenVault
+
+    /** Adds the read backup's accounts that [into] doesn't have yet (DM13). */
+    fun mergeRestored(into: OpenVault): Merged
     fun delete()
+}
+
+/** What restoring from Settings did. */
+data class Merged(val added: Int, val alreadyHere: Int) {
+    /** "Added 2 accounts. 1 was already here." */
+    fun sentence(): String {
+        val accounts = { n: Int -> if (n == 1) "1 account" else "$n accounts" }
+        return when {
+            added == 0 && alreadyHere == 1 -> "That account was already here."
+            added == 0 -> "All ${accounts(alreadyHere)} were already here."
+            alreadyHere == 0 -> "Added ${accounts(added)}."
+            else -> "Added ${accounts(added)}. $alreadyHere ${if (alreadyHere == 1) "was" else "were"} already here."
+        }
+    }
 }
 
 /** An unlocked vault. */
@@ -60,10 +77,18 @@ class CoreStore(dir: String) : Store {
         return CoreVault(store.createRestored(dataKey, wrappedKey, contents))
     }
 
+    override fun mergeRestored(into: OpenVault): Merged {
+        val contents = restored ?: error("No backup was read.")
+        // The core keeps the backup if the merge fails, so it can be retried.
+        val r = (into as CoreVault).vault.mergeBackup(contents)
+        restored = null
+        return Merged(r.added.toInt(), r.alreadyHere.toInt())
+    }
+
     override fun delete() = store.delete()
 }
 
-class CoreVault(private val vault: Vault) : OpenVault {
+class CoreVault(internal val vault: Vault) : OpenVault {
     override fun accounts(query: String) = vault.accounts(query)
     override fun codes(unixTime: Long) = vault.codes(unixTime.toULong())
     override fun addLink(link: ByteArray) = vault.addLink(link).toLong()

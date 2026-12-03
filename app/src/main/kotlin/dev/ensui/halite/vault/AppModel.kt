@@ -278,6 +278,21 @@ class AppModel(
         backedUpNow()
     }
 
+    /**
+     * Restoring from Settings (DM13), after [readBackup]: adds the backup's accounts that
+     * aren't here yet (the same setup key is the same account, whatever its names).
+     */
+    suspend fun mergeRestored(): Result<Merged> {
+        val v = vault ?: return Result.failure(IllegalStateException("Halite Vault is locked."))
+        return try {
+            val merged = withContext(io) { store.mergeRestored(v) }
+            refresh()
+            Result.success(merged)
+        } catch (e: CoreException) {
+            Result.failure(e)
+        }
+    }
+
     /** The app left the screen. */
     fun onBackground() {
         if (leftAt == null) leftAt = now()

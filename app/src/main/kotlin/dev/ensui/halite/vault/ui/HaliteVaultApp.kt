@@ -94,7 +94,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Screens inside the unlocked vault. */
-private enum class Route { CODES, ADD, SCAN, KEY, EDIT, BACKUP, SETTINGS }
+private enum class Route { CODES, ADD, SCAN, KEY, EDIT, BACKUP, SETTINGS, RESTORE }
 
 /** type.code.row (tokens; owner W-S8-4): codes in list rows, titleLarge in the default font, semibold, tabular figures. */
 @Composable
@@ -266,13 +266,15 @@ private fun DeleteAllDialog(count: Int?, onDismiss: () -> Unit, onConfirm: () ->
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RestoreScreen(vm: VaultHost, onCancel: () -> Unit) {
+private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onCancel: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var file by remember { mutableStateOf<ByteArray?>(null) }
     var passphrase by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
+    // From Settings (DM13): what the merge did, shown until Done.
+    var merged by remember { mutableStateOf<String?>(null) }
     val state by vm.model.state.collectAsState()
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -283,12 +285,20 @@ private fun RestoreScreen(vm: VaultHost, onCancel: () -> Unit) {
     BackHandler(onBack = onCancel)
     Scaffold(topBar = {
         TopAppBar(
-            title = { ScreenTitle("Restore a backup") },
+            title = { ScreenTitle(if (merging) "Restore from backup file" else "Restore a backup") },
             navigationIcon = { IconButton(onClick = onCancel) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
         )
     }) { pad ->
         Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Choose your backup file, then type its passphrase.")
+            merged?.let { sentence ->
+                Text(sentence, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Button(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+                return@Column
+            }
+            Text(
+                if (merging) "Choose a backup file, then type its passphrase. Accounts already on this phone aren't added twice."
+                else "Choose your backup file, then type its passphrase.",
+            )
             OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (file == null) "Choose backup file" else "Backup file chosen")
             }
@@ -310,12 +320,18 @@ private fun RestoreScreen(vm: VaultHost, onCancel: () -> Unit) {
                     error = null
                     scope.launch {
                         val read = vm.model.readBackup(file!!, passphrase.toByteArray())
-                        working = false
                         read.onFailure { error = it.message }
                         read.onSuccess {
                             passphrase = ""
-                            vm.model.restore()
+                            if (merging) {
+                                vm.model.mergeRestored()
+                                    .onSuccess { merged = it.sentence() }
+                                    .onFailure { error = it.message }
+                            } else {
+                                vm.model.restore()
+                            }
                         }
+                        working = false
                     }
                 },
             ) { Text(if (working || state.busy) "Restoring…" else "Restore") }
@@ -347,7 +363,13 @@ private fun Unlocked(vm: VaultHost) {
         Route.SCAN -> return ScanScreen(vm, onDone = { route = Route.CODES })
         Route.EDIT -> return EditScreen(vm, editing!!, onDone = { route = Route.CODES })
         Route.BACKUP -> return BackupScreen(vm, required = state.backupNeed == BackupNeed.FIRST, onDone = { route = Route.CODES })
-        Route.SETTINGS -> return SettingsScreen(vm, onBackup = { route = Route.BACKUP }, onDone = { route = Route.CODES })
+        Route.SETTINGS -> return SettingsScreen(
+            vm,
+            onBackup = { route = Route.BACKUP },
+            onRestore = { route = Route.RESTORE },
+            onDone = { route = Route.CODES },
+        )
+        Route.RESTORE -> return RestoreScreen(vm, merging = true) { route = Route.SETTINGS }
         Route.CODES -> {}
     }
 
@@ -752,7 +774,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onDone: () -> Unit) {
+private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () -> Unit, onDone: () -> Unit) {
     val state by vm.model.state.collectAsState()
     var confirmDeleteAll by remember { mutableStateOf(false) }
     Scaffold(topBar = {
@@ -768,6 +790,11 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onDone: () -> Un
                     Text(if (state.backupNeed == BackupNeed.STALE) "Some accounts aren't in your backup yet." else "An encrypted copy of your accounts, protected by a passphrase.")
                 },
                 trailingContent = { TextButton(onClick = onBackup) { Text("Back up now") } },
+            )
+            ListItem(
+                headlineContent = { Text("Restore from backup file") },
+                supportingContent = { Text("Adds the accounts from a backup file.") },
+                modifier = Modifier.clickable(role = Role.Button, onClick = onRestore),
             )
             var reminders by remember { mutableStateOf(vm.model.remindersEnabled) }
             ListItem(
