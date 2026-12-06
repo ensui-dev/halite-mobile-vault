@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.work.CoroutineWorker
@@ -38,6 +39,8 @@ data class ReminderState(
     val notBackedUp: Int = 0,
     /** When the last reminder was shown (ms); 0 = never. */
     val lastRemindedAt: Long = 0,
+    /** Whether the notification permission was asked about (once, after the first backup). */
+    val askedNotifications: Boolean = false,
 )
 
 const val MONTH_MS = 30L * 24 * 60 * 60 * 1000
@@ -73,6 +76,7 @@ class PrefsReminderStore(context: Context) : ReminderStore {
         changed = prefs.getBoolean("changed", false),
         notBackedUp = prefs.getInt("notBackedUp", 0),
         lastRemindedAt = prefs.getLong("lastRemindedAt", 0),
+        askedNotifications = prefs.getBoolean("askedNotifications", false),
     )
 
     override fun save(state: ReminderState) {
@@ -83,6 +87,7 @@ class PrefsReminderStore(context: Context) : ReminderStore {
             .putBoolean("changed", state.changed)
             .putInt("notBackedUp", state.notBackedUp)
             .putLong("lastRemindedAt", state.lastRemindedAt)
+            .putBoolean("askedNotifications", state.askedNotifications)
             .apply()
     }
 }
@@ -110,9 +115,18 @@ class BackupReminderWorker(context: Context, params: WorkerParameters) : Corouti
             WorkManager.getInstance(context).enqueueUniquePeriodicWork("backup-reminder", ExistingPeriodicWorkPolicy.KEEP, work)
         }
 
+        /** Whether the app may post notifications (the permission on Android 13+, and not turned off). */
+        fun allowed(context: Context): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+        /** Whether the system's notification prompt can be shown: Android 13+, and not allowed yet. */
+        fun canAsk(context: Context): Boolean =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+
         /** Shows the reminder; false if notifications aren't allowed. */
         fun show(context: Context, state: ReminderState): Boolean {
             if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
+            if (!allowed(context)) return false // turned off in the system settings
             val manager = context.getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL, "Backup reminders", NotificationManager.IMPORTANCE_DEFAULT),
