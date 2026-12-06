@@ -42,6 +42,24 @@ data class Merged(val added: Int, val alreadyHere: Int) {
     }
 }
 
+/** How a backup left the app (vault.md section 6, states). */
+sealed interface BackupOutcome {
+    val title: String
+    val detail: String
+
+    /** Saved to a file the person chose. */
+    data class Saved(val file: String, val accounts: Int) : BackupOutcome {
+        override val title get() = "Backup saved"
+        override val detail get() = "$file, ${if (accounts == 1) "1 account" else "$accounts accounts"}."
+    }
+
+    /** Handed to the share sheet: where it went can't be known. */
+    data object Shared : BackupOutcome {
+        override val title get() = "Backup handed to Share"
+        override val detail get() = "Check it arrived where you sent it: Halite Vault can't tell."
+    }
+}
+
 /** An unlocked vault. */
 interface OpenVault {
     fun accounts(query: String): List<AccountInfo>

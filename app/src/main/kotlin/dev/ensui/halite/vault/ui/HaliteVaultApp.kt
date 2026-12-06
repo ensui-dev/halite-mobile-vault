@@ -85,6 +85,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -714,43 +717,53 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
     val state by vm.model.state.collectAsState()
     val name = "halite-backup-${LocalDate.now()}.halb"
 
-    // Reminders are offered once, right after the first backup is saved, with a sentence before
-    // the system prompt (DM9, vault.md section 9). The screen is left only once the prompt is
-    // answered, so its answer always arrives here.
-    var offerReminders by remember { mutableStateOf(false) }
-    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onDone() }
+    // How the backup left (vault.md section 6, states): the screen says so, and [Done] leaves.
+    var outcome by remember { mutableStateOf<dev.ensui.halite.vault.BackupOutcome?>(null) }
+    var saveFailed by remember { mutableStateOf(false) }
+    var explainBack by remember { mutableStateOf(false) }
 
-    fun finished() {
+    // Reminders are offered once, right after the first backup is saved, with a sentence before
+    // the system prompt (DM9, vault.md section 9), over the outcome screen.
+    var offerReminders by remember { mutableStateOf(false) }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    fun finished(how: dev.ensui.halite.vault.BackupOutcome) {
         dev.ensui.halite.vault.BackupReminderWorker.dismiss(context)
         vm.model.backupDone()
         pass = ""
         pass2 = ""
         file?.fill(0)
         file = null
+        outcome = how
         if (vm.model.shouldOfferReminders(granted = !dev.ensui.halite.vault.BackupReminderWorker.canAsk(context))) {
             offerReminders = true
-        } else {
-            onDone()
         }
     }
 
     fun notNow() {
         offerReminders = false
         vm.model.remindersOffered()
-        onDone()
     }
+
+    // The first, required backup has no Cancel; Back says why instead (vault.md section 6).
+    BackHandler(enabled = required && outcome == null) { explainBack = true }
 
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val bytes = file
         if (uri != null && bytes != null) {
             val ok = runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } != null }.getOrDefault(false)
-            if (ok) finished() else error = "The backup couldn't be saved there."
+            if (ok) {
+                finished(dev.ensui.halite.vault.BackupOutcome.Saved(displayName(context, uri) ?: name, state.accountCount))
+            } else {
+                saveFailed = true
+                error = "Couldn't save the backup: the place you chose didn't accept the file."
+            }
         }
     }
 
     fun make(then: (ByteArray) -> Unit) {
         error = when {
-            pass.length < 12 -> "Use at least 12 characters (a few words work well)."
+            pass.length < MIN_PASSPHRASE -> "Use at least $MIN_PASSPHRASE characters (a few words work well)."
             pass != pass2 -> "The two passphrases don't match."
             else -> null
         }
@@ -763,6 +776,25 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
         }
     }
 
+    outcome?.let { done ->
+        BackHandler(onBack = onDone)
+        Scaffold(topBar = { TopAppBar(title = { ScreenTitle("Back up your accounts") }) }) { pad ->
+            Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                    Text(done.title, style = MaterialTheme.typography.titleMedium)
+                    Text(done.detail)
+                }
+                Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+            }
+        }
+        if (offerReminders) ReminderOffer(onTurnOn = {
+            offerReminders = false
+            vm.model.remindersOffered()
+            askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }, onNotNow = ::notNow)
+        return
+    }
+
     Scaffold(topBar = {
         TopAppBar(
             title = { ScreenTitle("Back up your accounts") },
@@ -770,16 +802,26 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
         )
     }) { pad ->
         Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // vault.md section 6, step 1: the explanation, and the first time why it's needed now.
+            Text("Saves an encrypted copy of your accounts. Keep it somewhere other than this phone.")
             if (required) {
-                Text("Before you go on, save a backup. If fingerprints or faces are added to this phone, or its screen lock is removed, your accounts can only come back from a backup.")
+                Text("This is needed once, now: if fingerprints or a face are added to this phone, or its screen lock is removed, your accounts can only come back from a backup.")
             }
-            Text("Choose a passphrase (12 characters or more; a few words work well). You'll need it to restore.")
-            OutlinedTextField(pass, { pass = it; saved = false }, label = { Text("Backup passphrase") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(pass2, { pass2 = it; saved = false }, label = { Text("Backup passphrase again") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth())
+            // Step 2: a live count while it's short; a mismatch said as soon as the second is complete.
+            PassphraseField(
+                value = pass,
+                onChange = { pass = it; saved = false },
+                label = "Passphrase",
+                supporting = if (pass.isNotEmpty() && pass.length < MIN_PASSPHRASE) "${pass.length} of $MIN_PASSPHRASE characters" else null,
+            )
+            val mismatch = pass2.length >= pass.length && pass2.isNotEmpty() && pass2 != pass
+            PassphraseField(
+                value = pass2,
+                onChange = { pass2 = it; saved = false },
+                label = "Passphrase again",
+                supporting = if (mismatch) "The two passphrases don't match." else null,
+                isError = mismatch,
+            )
             // The acknowledgement (pattern 10, vault.md section 6 step 3): it turns the buttons on, and
             // a changed passphrase needs it again.
             Text("Halite Vault can't recover this passphrase. Keep it somewhere safe.")
@@ -794,10 +836,12 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
                 Text("I've saved it")
             }
             error?.let { StatusText(it) }
-            Button(enabled = pass.isNotEmpty() && saved && !working, modifier = Modifier.fillMaxWidth(), onClick = { make { save.launch(name) } }) {
-                Text(if (working) "Encrypting…" else "Save to a file")
+            // Step 4: on once the passphrase is long enough, matches and is acknowledged.
+            val ready = pass.length >= MIN_PASSPHRASE && pass == pass2 && saved && !working
+            Button(enabled = ready, modifier = Modifier.fillMaxWidth(), onClick = { make { save.launch(name) } }) {
+                Text(if (working) "Encrypting…" else if (saveFailed) "Try again" else "Save to a file")
             }
-            OutlinedButton(enabled = pass.isNotEmpty() && saved && !working, modifier = Modifier.fillMaxWidth(), onClick = {
+            OutlinedButton(enabled = ready, modifier = Modifier.fillMaxWidth(), onClick = {
                 make { bytes ->
                     val dir = context.cacheDir.resolve("share").apply { mkdirs() }
                     val out = dir.resolve(name).apply { writeBytes(bytes) }
@@ -805,7 +849,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
                     val send = Intent(Intent.ACTION_SEND).setType("application/octet-stream")
                         .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     context.startActivity(Intent.createChooser(send, "Share the backup"))
-                    finished()
+                    finished(dev.ensui.halite.vault.BackupOutcome.Shared)
                 }
             }) { Text("Share…") }
             if (required) {
@@ -818,19 +862,11 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
             Spacer(Modifier.height(8.dp))
         }
     }
-    if (offerReminders) {
+    if (explainBack) {
         AlertDialog(
-            onDismissRequest = ::notNow,
-            title = { ScreenTitle("Get a reminder when accounts aren't in your backup?") },
-            text = { Text("Halite Vault reminds you at most once a month.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    offerReminders = false
-                    vm.model.remindersOffered()
-                    askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                }) { Text("Turn on reminders") }
-            },
-            dismissButton = { TextButton(onClick = ::notNow) { Text("Not now") } },
+            onDismissRequest = { explainBack = false },
+            text = { Text("Your first backup is needed before you go on.") },
+            confirmButton = { TextButton(onClick = { explainBack = false }) { Text("Back up now") } },
         )
     }
     if (confirmDelete) {
@@ -849,6 +885,53 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
+}
+
+/** The reminders offer (DM9, vault.md section 9): only [onTurnOn] opens the system prompt. */
+@Composable
+private fun ReminderOffer(onTurnOn: () -> Unit, onNotNow: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onNotNow,
+        title = { ScreenTitle("Get a reminder when accounts aren't in your backup?") },
+        text = { Text("Halite Vault reminds you at most once a month.") },
+        confirmButton = { TextButton(onClick = onTurnOn) { Text("Turn on reminders") } },
+        dismissButton = { TextButton(onClick = onNotNow) { Text("Not now") } },
+    )
+}
+
+/** The name the person gave the file in the system picker, if it says. */
+private fun displayName(context: android.content.Context, uri: android.net.Uri): String? = runCatching {
+    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) else null
+    }
+}.getOrNull()
+
+/** The shortest backup passphrase. */
+private const val MIN_PASSPHRASE = 12
+
+/** A passphrase field with show/hide (vault.md section 6, components.md: secret field). */
+@Composable
+private fun PassphraseField(value: String, onChange: (String) -> Unit, label: String, supporting: String?, isError: Boolean = false) {
+    var shown by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        singleLine = true,
+        isError = isError,
+        supportingText = supporting?.let { { Text(it) } },
+        visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        trailingIcon = {
+            IconButton(onClick = { shown = !shown }) {
+                Icon(
+                    if (shown) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                    contentDescription = if (shown) "Hide $label" else "Show $label",
+                )
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -7,7 +7,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.printToString
@@ -44,7 +45,7 @@ import org.junit.runner.RunWith
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class VaultUiTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val link = "otpauth://totp/GitHub:me@example.net?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"
     private val forge = "otpauth://totp/Forge:ops@example.net?secret=KRSXG5CTMVRXEZLU&issuer=Forge"
@@ -123,22 +124,33 @@ class VaultUiTest {
     @Test fun theFirstAccountRequiresABackup() {
         setUpWithAnAccount()
         waitFor("Back up your accounts")
-        compose.onNodeWithText("Before you go on", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("This is needed once, now", substring = true).assertIsDisplayed()
         // No way around it: no back arrow on the required backup.
         assertEquals(0, compose.onAllNodesWithText("Cancel").fetchSemanticsNodes().size)
-        compose.onNodeWithText("Backup passphrase").performTextInput("too short")
-        compose.onNodeWithText("Backup passphrase again").performTextInput("too short")
-        // Off until the passphrase is acknowledged (pattern 10).
+        // A live count while it's short (vault.md section 6, step 2).
+        compose.onNodeWithText("Passphrase").performTextInput("too short")
+        waitFor("9 of 12 characters")
+        compose.onNodeWithText("Passphrase").performTextReplacement("correct horse battery staple")
+        // A mismatch is said as soon as the second field is complete.
+        compose.onNodeWithText("Passphrase again").performTextInput("correct horse battery stapl")
+        assertEquals(0, compose.onAllNodesWithText("The two passphrases don't match.").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Passphrase again").performTextReplacement("correct horse battery stable")
+        waitFor("The two passphrases don't match.")
+        compose.onNodeWithText("Passphrase again").performTextReplacement("correct horse battery staple")
+        // Off until the passphrase is acknowledged (pattern 10); editing needs it again.
         compose.onNodeWithText("Save to a file").assertIsNotEnabled()
         compose.onNodeWithText("I've saved it").performClick()
-        compose.onNodeWithText("Save to a file").performClick()
-        waitFor("Use at least 12 characters (a few words work well).")
-        compose.onNodeWithText("Backup passphrase again").performTextReplacement("something else entirely")
-        compose.onNodeWithText("Backup passphrase").performTextReplacement("correct horse battery staple")
-        compose.onNodeWithText("Save to a file").assertIsNotEnabled() // a changed passphrase needs it again
-        compose.onNodeWithText("I've saved it").performClick()
-        compose.onNodeWithText("Save to a file").performClick()
-        waitFor("The two passphrases don't match.")
+        compose.onNodeWithText("Save to a file").assertIsEnabled()
+        compose.onNodeWithText("Passphrase again").performTextReplacement("correct horse battery staple!")
+        compose.onNodeWithText("Save to a file").assertIsNotEnabled()
+        // Show and hide.
+        compose.onNodeWithContentDescription("Show Passphrase").performClick()
+        compose.onNodeWithContentDescription("Hide Passphrase").assertIsDisplayed()
+        // No Cancel on the first backup: Back says why instead.
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor("Your first backup is needed before you go on.")
+        compose.onNodeWithText("Back up now").performClick()
+        waitFor("Back up your accounts")
         compose.onRoot().tryPerformAccessibilityChecks()
     }
 
