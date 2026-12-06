@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -375,11 +376,14 @@ private fun Unlocked(vm: VaultHost) {
         floatingActionButton = {
             // One primary action per view: with no accounts, the empty state's button is it (DM15).
             if (state.accountCount > 0) {
-                ExtendedFloatingActionButton(
-                    onClick = { route = Route.ADD },
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text("Add account") },
-                )
+                // The content overload: its label is always there. The icon-and-text overload puts
+                // the text in an expand animation, and on the M500 the button had no name at all
+                // for TalkBack.
+                ExtendedFloatingActionButton(onClick = { route = Route.ADD }) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Add account")
+                }
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
