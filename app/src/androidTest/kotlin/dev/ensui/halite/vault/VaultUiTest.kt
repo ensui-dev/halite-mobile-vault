@@ -128,10 +128,15 @@ class VaultUiTest {
         assertEquals(0, compose.onAllNodesWithText("Cancel").fetchSemanticsNodes().size)
         compose.onNodeWithText("Backup passphrase").performTextInput("too short")
         compose.onNodeWithText("Backup passphrase again").performTextInput("too short")
+        // Off until the passphrase is acknowledged (pattern 10).
+        compose.onNodeWithText("Save to a file").assertIsNotEnabled()
+        compose.onNodeWithText("I've saved it").performClick()
         compose.onNodeWithText("Save to a file").performClick()
         waitFor("Use at least 12 characters (a few words work well).")
         compose.onNodeWithText("Backup passphrase again").performTextReplacement("something else entirely")
         compose.onNodeWithText("Backup passphrase").performTextReplacement("correct horse battery staple")
+        compose.onNodeWithText("Save to a file").assertIsNotEnabled() // a changed passphrase needs it again
+        compose.onNodeWithText("I've saved it").performClick()
         compose.onNodeWithText("Save to a file").performClick()
         waitFor("The two passphrases don't match.")
         compose.onRoot().tryPerformAccessibilityChecks()

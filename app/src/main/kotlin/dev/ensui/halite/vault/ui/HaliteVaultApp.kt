@@ -21,6 +21,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
@@ -708,6 +710,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
     var working by remember { mutableStateOf(false) }
     var file by remember { mutableStateOf<ByteArray?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(false) }
     val state by vm.model.state.collectAsState()
     val name = "halite-backup-${LocalDate.now()}.halb"
 
@@ -770,18 +773,31 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
             if (required) {
                 Text("Before you go on, save a backup. If fingerprints or faces are added to this phone, or its screen lock is removed, your accounts can only come back from a backup.")
             }
-            Text("Choose a passphrase (12 characters or more; a few words work well). You'll need it to restore: it can't be recovered.")
-            OutlinedTextField(pass, { pass = it }, label = { Text("Backup passphrase") }, singleLine = true,
+            Text("Choose a passphrase (12 characters or more; a few words work well). You'll need it to restore.")
+            OutlinedTextField(pass, { pass = it; saved = false }, label = { Text("Backup passphrase") }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(pass2, { pass2 = it }, label = { Text("Backup passphrase again") }, singleLine = true,
+            OutlinedTextField(pass2, { pass2 = it; saved = false }, label = { Text("Backup passphrase again") }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth())
+            // The acknowledgement (pattern 10, vault.md section 6 step 3): it turns the buttons on, and
+            // a changed passphrase needs it again.
+            Text("Halite Vault can't recover this passphrase. Keep it somewhere safe.")
+            Row(
+                Modifier.fillMaxWidth()
+                    .toggleable(value = saved, role = Role.Checkbox, enabled = !working, onValueChange = { saved = it })
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = saved, onCheckedChange = null)
+                Spacer(Modifier.width(12.dp))
+                Text("I've saved it")
+            }
             error?.let { StatusText(it) }
-            Button(enabled = pass.isNotEmpty() && !working, modifier = Modifier.fillMaxWidth(), onClick = { make { save.launch(name) } }) {
+            Button(enabled = pass.isNotEmpty() && saved && !working, modifier = Modifier.fillMaxWidth(), onClick = { make { save.launch(name) } }) {
                 Text(if (working) "Encrypting…" else "Save to a file")
             }
-            OutlinedButton(enabled = pass.isNotEmpty() && !working, modifier = Modifier.fillMaxWidth(), onClick = {
+            OutlinedButton(enabled = pass.isNotEmpty() && saved && !working, modifier = Modifier.fillMaxWidth(), onClick = {
                 make { bytes ->
                     val dir = context.cacheDir.resolve("share").apply { mkdirs() }
                     val out = dir.resolve(name).apply { writeBytes(bytes) }
