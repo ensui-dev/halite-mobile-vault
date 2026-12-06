@@ -31,6 +31,8 @@ data class UiState(
     val accountCount: Int = 0,
     /** The last lock was the 1-minute auto-lock (the lock screen says so). */
     val lockedAfterAway: Boolean = false,
+    /** Accounts just added, shown with a fading highlight (pattern 14) until [AppModel.highlightShown]. */
+    val highlighted: Set<Long> = emptySet(),
 )
 
 /** How long the app may stay in the background before it locks itself (decision D31). */
@@ -197,8 +199,9 @@ class AppModel(
 
     /** Adds a pasted link (its bytes are wiped here once added). Returns an error to show, or null. */
     fun addLink(link: ByteArray): String? = try {
-        vault?.addLink(link) ?: return "Halite Vault is locked."
+        val id = vault?.addLink(link) ?: return "Halite Vault is locked."
         refresh()
+        _state.update { it.copy(highlighted = setOf(id)) }
         null
     } catch (e: CoreException) {
         e.message
@@ -208,9 +211,12 @@ class AppModel(
 
     /** A camera frame from the scanner: true once a setup code was found and added. */
     fun addFromFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int): Result<Boolean> = try {
-        val added = vault?.addFromFrame(luma, width, height, rowStride) != null
-        if (added) refresh()
-        Result.success(added)
+        val id = vault?.addFromFrame(luma, width, height, rowStride)
+        if (id != null) {
+            refresh()
+            _state.update { it.copy(highlighted = setOf(id)) }
+        }
+        Result.success(id != null)
     } catch (e: CoreException) {
         Result.failure(e)
     }
@@ -277,6 +283,27 @@ class AppModel(
         newVault("Restore your codes") { k, w -> store.createRestored(k, w) }
         backedUpNow()
     }
+
+    /**
+     * Restoring from Settings (DM13), after [readBackup]: adds the backup's accounts that
+     * aren't here yet (the same setup key is the same account, whatever its names).
+     */
+    suspend fun mergeRestored(): Result<Merged> {
+        val v = vault ?: return Result.failure(IllegalStateException("Halite Vault is locked."))
+        return try {
+            val before = v.accounts("").map { it.id.toLong() }.toSet()
+            val merged = withContext(io) { store.mergeRestored(v) }
+            refresh()
+            val added = v.accounts("").map { it.id.toLong() }.toSet() - before
+            _state.update { it.copy(highlighted = added) }
+            Result.success(merged)
+        } catch (e: CoreException) {
+            Result.failure(e)
+        }
+    }
+
+    /** The highlight on just-added accounts has been shown. */
+    fun highlightShown() = _state.update { it.copy(highlighted = emptySet()) }
 
     /** The app left the screen. */
     fun onBackground() {
