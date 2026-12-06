@@ -113,8 +113,14 @@ class AppModelTest {
     /** The prompt, as if the person confirmed at once. */
     private val confirm = Prompter { cipher, _, _ -> cipher }
 
-    private fun model(store: FakeStore, guard: FakeGuard, clock: () -> Long = { 1_000_000L }) =
-        AppModel(store, guard, confirm, Dispatchers.Unconfined, clock)
+    private class FakeReminders : ReminderStore {
+        var s = ReminderState()
+        override fun load() = s
+        override fun save(state: ReminderState) { s = state }
+    }
+
+    private fun model(store: FakeStore, guard: FakeGuard, reminders: ReminderStore = FakeReminders(), clock: () -> Long = { 1_000_000L }) =
+        AppModel(store, guard, confirm, Dispatchers.Unconfined, clock, reminders)
 
     @Test fun setupUnlockAndLock() = runTest {
         val store = FakeStore()
@@ -191,11 +197,7 @@ class AppModelTest {
 
     @Test fun theReminderStateFollowsBackups() = runTest {
         var t = 5_000_000L
-        val reminders = object : ReminderStore {
-            var s = ReminderState()
-            override fun load() = s
-            override fun save(state: ReminderState) { s = state }
-        }
+        val reminders = FakeReminders()
         val store = FakeStore()
         val m = AppModel(store, FakeGuard(), confirm, Dispatchers.Unconfined, { t }, reminders)
         m.setup()
@@ -215,6 +217,18 @@ class AppModelTest {
 
         m.setRemindersEnabled(false)
         assertTrue(!m.remindersEnabled)
+    }
+
+    @Test fun remindersAreOfferedOnceAndOnlyWhenNeeded() = runTest {
+        val reminders = FakeReminders()
+        val m = model(FakeStore(), FakeGuard(), reminders = reminders)
+        assertTrue("on by default, not yet allowed: offered", m.shouldOfferReminders(granted = false))
+        assertTrue("already allowed: nothing to ask", !m.shouldOfferReminders(granted = true))
+        m.remindersOffered()
+        assertTrue("asked once, whatever the answer", !m.shouldOfferReminders(granted = false))
+
+        val off = model(FakeStore(), FakeGuard(), reminders = FakeReminders().also { it.s = it.s.copy(enabled = false) })
+        assertTrue("reminders turned off: not offered", !off.shouldOfferReminders(granted = false))
     }
 
     @Test fun theNextCodeShowsInTheLastFiveSeconds() = runTest {

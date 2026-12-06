@@ -87,6 +87,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.ensui.halite.vault.VaultHost
 import dev.ensui.halite.ui.Halite
 import dev.ensui.halite.ui.HaliteApp
@@ -710,21 +711,29 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
     val state by vm.model.state.collectAsState()
     val name = "halite-backup-${LocalDate.now()}.halb"
 
-    // Asked when the person first saves a backup, not on first launch (DM9).
-    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    // Reminders are offered once, right after the first backup is saved, with a sentence before
+    // the system prompt (DM9, vault.md section 9). The screen is left only once the prompt is
+    // answered, so its answer always arrives here.
+    var offerReminders by remember { mutableStateOf(false) }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onDone() }
 
     fun finished() {
-        if (vm.model.remindersEnabled &&
-            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        }
         dev.ensui.halite.vault.BackupReminderWorker.dismiss(context)
         vm.model.backupDone()
         pass = ""
         pass2 = ""
         file?.fill(0)
         file = null
+        if (vm.model.shouldOfferReminders(granted = !dev.ensui.halite.vault.BackupReminderWorker.canAsk(context))) {
+            offerReminders = true
+        } else {
+            onDone()
+        }
+    }
+
+    fun notNow() {
+        offerReminders = false
+        vm.model.remindersOffered()
         onDone()
     }
 
@@ -793,6 +802,21 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
             Spacer(Modifier.height(8.dp))
         }
     }
+    if (offerReminders) {
+        AlertDialog(
+            onDismissRequest = ::notNow,
+            title = { ScreenTitle("Get a reminder when accounts aren't in your backup?") },
+            text = { Text("Halite Vault reminds you at most once a month.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    offerReminders = false
+                    vm.model.remindersOffered()
+                    askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }) { Text("Turn on reminders") }
+            },
+            dismissButton = { TextButton(onClick = ::notNow) { Text("Not now") } },
+        )
+    }
     if (confirmDelete) {
         val only = state.accounts.singleOrNull()
         AlertDialog(
@@ -836,9 +860,28 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
                 modifier = Modifier.clickable(role = Role.Button, onClick = onRestore),
             )
             var reminders by remember { mutableStateOf(vm.model.remindersEnabled) }
+            val context = LocalContext.current
+            var notificationsOn by remember { mutableStateOf(dev.ensui.halite.vault.BackupReminderWorker.allowed(context)) }
+            LifecycleResumeEffect(Unit) {
+                notificationsOn = dev.ensui.halite.vault.BackupReminderWorker.allowed(context)
+                onPauseOrDispose {}
+            }
             ListItem(
                 headlineContent = { Text("Backup reminders") },
-                supportingContent = { Text("At most once a month, when changes aren't in your backup.") },
+                supportingContent = {
+                    if (reminders && !notificationsOn) {
+                        Column {
+                            Text("Notifications are off for Halite Vault.")
+                            TextButton(onClick = {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                                )
+                            }) { Text("Open settings") }
+                        }
+                    } else {
+                        Text("At most once a month, when changes aren't in your backup.")
+                    }
+                },
                 trailingContent = {
                     Switch(
                         checked = reminders,

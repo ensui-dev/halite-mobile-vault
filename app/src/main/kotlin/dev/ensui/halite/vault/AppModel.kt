@@ -100,6 +100,21 @@ class AppModel(
         reminders.save(reminders.load().copy(enabled = on))
     }
 
+    /**
+     * Whether to offer reminders before the system's notification prompt: once, right after the
+     * first backup is saved, while reminders are on (vault.md section 9). [granted] is whether the
+     * app may already post notifications.
+     */
+    fun shouldOfferReminders(granted: Boolean): Boolean {
+        val r = reminders.load()
+        return r.enabled && !granted && !r.askedNotifications
+    }
+
+    /** The offer was answered (either way); it isn't made again. */
+    fun remindersOffered() {
+        reminders.save(reminders.load().copy(askedNotifications = true))
+    }
+
     /** Every account is in a backup now (saved, or restored from one). */
     private fun backedUpNow() {
         val ids = vault?.accounts("")?.map { it.id.toLong() }?.toSet() ?: return
