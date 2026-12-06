@@ -23,6 +23,8 @@ data class UiState(
     val status: String? = null,
     val accounts: List<AccountInfo> = emptyList(),
     val codes: Map<Long, CodeInfo> = emptyMap(),
+    /** In a code's last [NEXT_CODE_SECONDS] seconds, the code that follows it (DM10). */
+    val next: Map<Long, CodeInfo> = emptyMap(),
     val query: String = "",
     val backupNeed: BackupNeed = BackupNeed.NONE,
     /** Accounts in the vault (the list may be filtered by the search). */
@@ -33,6 +35,9 @@ data class UiState(
 
 /** How long the app may stay in the background before it locks itself (decision D31). */
 const val AUTO_LOCK_AFTER_MS = 60_000L
+
+/** The next code shows in a code's last 5 seconds (DM10). */
+const val NEXT_CODE_SECONDS = 5
 
 /**
  * Halite Vault's logic, without any UI: the phases, the system prompt around
@@ -61,11 +66,19 @@ class AppModel(
         val v = vault ?: return
         val all = v.accounts("")
         val need = v.backupNeed()
+        val seconds = now() / 1000
+        val codes = v.codes(seconds).associateBy { c -> c.id.toLong() }
+        // Codes ending within NEXT_CODE_SECONDS: the next window starts by then and lasts at
+        // least 30 s, so the codes at that moment are each one's next code.
+        val ending = codes.filterValues { c -> c.secondsLeft.toInt() <= NEXT_CODE_SECONDS }.keys
+        val next = if (ending.isEmpty()) emptyMap()
+        else v.codes(seconds + NEXT_CODE_SECONDS).filter { c -> c.id.toLong() in ending }.associateBy { c -> c.id.toLong() }
         _state.update {
             it.copy(
                 accounts = v.accounts(it.query),
                 accountCount = all.size,
-                codes = v.codes(now() / 1000).associateBy { c -> c.id.toLong() },
+                codes = codes,
+                next = next,
                 backupNeed = need,
             )
         }
@@ -212,6 +225,19 @@ class AppModel(
 
     fun remove(id: Long): String? = try {
         vault?.remove(id)
+        refresh()
+        null
+    } catch (e: CoreException) {
+        e.message
+    }
+
+    /**
+     * The required first backup's only way out (DM12): deletes the accounts it would back up
+     * (just added, so the service's setup code can add them again). Returns an error, or null.
+     */
+    fun deleteUnbackedUp(): String? = try {
+        val v = vault ?: return "Halite Vault is locked."
+        if (v.backupNeed() == BackupNeed.FIRST) v.accounts("").forEach { v.remove(it.id.toLong()) }
         refresh()
         null
     } catch (e: CoreException) {

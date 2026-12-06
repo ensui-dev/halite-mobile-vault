@@ -5,11 +5,17 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,7 +31,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,6 +73,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -74,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import dev.ensui.halite.vault.VaultHost
+import dev.ensui.halite.ui.Halite
 import dev.ensui.halite.ui.HaliteApp
 import dev.ensui.halite.ui.HaliteTheme
 import dev.ensui.halite.vault.Phase
@@ -86,11 +94,34 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Screens inside the unlocked vault. */
-private enum class Route { CODES, ADD, SCAN, EDIT, BACKUP, SETTINGS }
+private enum class Route { CODES, ADD, SCAN, KEY, EDIT, BACKUP, SETTINGS }
 
-/** type.code.row (tokens): codes in list rows, titleLarge in the system monospace with tabular digits. */
+/** type.code.row (tokens; owner W-S8-4): codes in list rows, titleLarge in the default font, semibold, tabular figures. */
 @Composable
-private fun codeRow() = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum")
+private fun codeRow() = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+
+/** The next code under a code (DM10): `detail` with tabular figures. */
+@Composable
+private fun nextCode() = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+
+/** A setup key as typed: `mono`, a long copyable string. */
+@Composable
+private fun setupKeyStyle() = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace)
+
+/** The service's first letter on surface.container (DM11): no service logos. */
+@Composable
+private fun LetterTile(title: String) {
+    Box(
+        Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Halite.colors.surfaceContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            title.trim().firstOrNull()?.uppercase() ?: "?",
+            style = MaterialTheme.typography.titleMedium,
+            color = Halite.colors.textDefault,
+        )
+    }
+}
 
 /** A screen's title: a heading for screen readers. */
 @Composable
@@ -187,19 +218,50 @@ private fun KeyLostScreen(status: String?, vm: VaultHost) {
                 Text(status ?: "Its key no longer works.", textAlign = TextAlign.Center)
                 Text("Restore your backup to get your accounts back.", textAlign = TextAlign.Center)
                 Button(onClick = { restoring = true }, modifier = Modifier.fillMaxWidth()) { Text("Restore a backup") }
-                OutlinedButton(onClick = { confirmStartOver = true }, modifier = Modifier.fillMaxWidth()) { Text("Start over") }
+                OutlinedButton(onClick = { confirmStartOver = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete all accounts and start over…") }
             }
         }
     }
     if (confirmStartOver) {
-        AlertDialog(
-            onDismissRequest = { confirmStartOver = false },
-            title = { ScreenTitle("Start over?") },
-            text = { Text("Your accounts on this phone are deleted. Only a backup can bring them back.") },
-            confirmButton = { TextButton(onClick = { confirmStartOver = false; vm.launch { startOver() } }) { Text("Delete and start over") } },
-            dismissButton = { TextButton(onClick = { confirmStartOver = false }) { Text("Cancel") } },
-        )
+        DeleteAllDialog(count = null, onDismiss = { confirmStartOver = false }) {
+            confirmStartOver = false
+            vm.launch { startOver() }
+        }
     }
+}
+
+/**
+ * Deleting every account (DM14): the rare irreversible case, so the person types "delete".
+ * [count] is null when the vault can't be opened (the key is lost).
+ */
+@Composable
+private fun DeleteAllDialog(count: Int?, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    var typed by remember { mutableStateOf("") }
+    val ready = typed.trim().equals("delete", ignoreCase = true)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            ScreenTitle(
+                when (count) {
+                    null, 0 -> "Delete all accounts from this phone?"
+                    1 -> "Delete your account from this phone?"
+                    else -> "Delete all $count accounts from this phone?"
+                },
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Only a backup file can bring them back. Type “delete” to confirm.")
+                OutlinedTextField(typed, { typed = it }, label = { Text("Type “delete”") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = ready) {
+                Text("Delete all accounts", color = if (ready) Halite.colors.danger else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -280,7 +342,8 @@ private fun Unlocked(vm: VaultHost) {
     BackHandler(enabled = route != Route.CODES && state.backupNeed != BackupNeed.FIRST) { route = Route.CODES }
 
     when (route) {
-        Route.ADD -> return AddScreen(vm, onScan = { route = Route.SCAN }, onDone = { route = Route.CODES })
+        Route.ADD -> return AddScreen(vm, onScan = { route = Route.SCAN }, onKey = { route = Route.KEY }, onDone = { route = Route.CODES })
+        Route.KEY -> return SetupKeyScreen(vm, onDone = { route = Route.CODES })
         Route.SCAN -> return ScanScreen(vm, onDone = { route = Route.CODES })
         Route.EDIT -> return EditScreen(vm, editing!!, onDone = { route = Route.CODES })
         Route.BACKUP -> return BackupScreen(vm, required = state.backupNeed == BackupNeed.FIRST, onDone = { route = Route.CODES })
@@ -302,7 +365,7 @@ private fun Unlocked(vm: VaultHost) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { ScreenTitle("Codes") },
+                title = { ScreenTitle("Accounts") },
                 actions = {
                     if (state.accountCount > 0) TextButton(onClick = { editMode = !editMode }) { Text(if (editMode) "Done" else "Edit") }
                     IconButton(onClick = { vm.model.lock() }) { Icon(Icons.Filled.Lock, "Lock") }
@@ -311,9 +374,16 @@ private fun Unlocked(vm: VaultHost) {
             )
         },
         floatingActionButton = {
-            // One primary action per view: with no accounts, the empty state's button is it.
+            // One primary action per view: with no accounts, the empty state's button is it (DM15).
             if (state.accountCount > 0) {
-                FloatingActionButton(onClick = { route = Route.ADD }) { Icon(Icons.Filled.Add, "Add an account") }
+                // The content overload: its label is always there. The icon-and-text overload puts
+                // the text in an expand animation, and on the M500 the button had no name at all
+                // for TalkBack.
+                ExtendedFloatingActionButton(onClick = { route = Route.ADD }) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Add account")
+                }
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -323,7 +393,7 @@ private fun Unlocked(vm: VaultHost) {
                 progress = { secondsLeft / 30f },
                 // Decorative: each row says when its code changes; never announced each second.
                 modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
-                color = if (secondsLeft <= 5) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                color = if (secondsLeft <= dev.ensui.halite.vault.NEXT_CODE_SECONDS) Halite.colors.warning else MaterialTheme.colorScheme.primary,
             )
             if (state.backupNeed == BackupNeed.STALE) {
                 ListItem(
@@ -332,10 +402,12 @@ private fun Unlocked(vm: VaultHost) {
                 )
             }
             if (state.accountCount == 0) {
+                val hasCamera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
                 Centred {
-                    Text("No accounts yet", style = MaterialTheme.typography.titleLarge)
-                    Text("When a service offers two-factor sign-in, add its setup link or QR code here.", textAlign = TextAlign.Center)
-                    Button(onClick = { route = Route.ADD }) { Text("Add an account") }
+                    Text("No accounts yet", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+                    Text("When a service offers two-factor sign-in, scan its QR code here.", textAlign = TextAlign.Center)
+                    if (hasCamera) Button(onClick = { route = Route.SCAN }) { Text("Scan a QR code") }
+                    TextButton(onClick = { route = Route.KEY }) { Text("Enter a setup key instead") }
                 }
                 return@Column
             }
@@ -350,6 +422,7 @@ private fun Unlocked(vm: VaultHost) {
                 items(state.accounts, key = { it.id.toLong() }) { account ->
                     val code = state.codes[account.id.toLong()]
                     val hidden = hideCodes && revealed != account.id.toLong()
+                    val next = if (editMode || hidden) null else state.next[account.id.toLong()]
                     val shown = when {
                         editMode -> "Edit"
                         hidden -> "••• •••"
@@ -368,7 +441,8 @@ private fun Unlocked(vm: VaultHost) {
                                 contentDescription = when {
                                     editMode -> "Edit ${account.title}, ${account.account}"
                                     hidden -> "${account.title}, ${account.account}, code hidden"
-                                    else -> "${account.title}, ${account.account}, code ${spelled(code?.digits ?: "")}, changes in $secondsLeft seconds"
+                                    else -> "${account.title}, ${account.account}, code ${spelled(code?.digits ?: "")}, changes in $secondsLeft seconds" +
+                                        (next?.let { n -> ", next code ${spelled(n.digits)}" } ?: "")
                                 }
                                 role = Role.Button
                                 if (!editMode) {
@@ -394,11 +468,14 @@ private fun Unlocked(vm: VaultHost) {
                                     else -> copy()
                                 }
                             },
+                        leadingContent = { LetterTile(account.title) },
                         headlineContent = { Text(account.title) },
                         supportingContent = { Text(account.account) },
                         trailingContent = {
-                            Text(shown, style = codeRow(),
-                                color = if (secondsLeft <= 5) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(shown, style = codeRow(), color = MaterialTheme.colorScheme.primary)
+                                next?.let { Text("Next: ${it.display}", style = nextCode(), color = Halite.colors.textMuted) }
+                            }
                         },
                     )
                     HorizontalDivider()
@@ -410,14 +487,14 @@ private fun Unlocked(vm: VaultHost) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddScreen(vm: VaultHost, onScan: () -> Unit, onDone: () -> Unit) {
+private fun AddScreen(vm: VaultHost, onScan: () -> Unit, onKey: () -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
     var link by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val hasCamera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
     Scaffold(topBar = {
         TopAppBar(
-            title = { ScreenTitle("Add an account") },
+            title = { ScreenTitle("Add account") },
             navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
         )
     }) { pad ->
@@ -440,6 +517,52 @@ private fun AddScreen(vm: VaultHost, onScan: () -> Unit, onDone: () -> Unit) {
                     error = vm.model.addLink(link.trim().toByteArray())
                     if (error == null) {
                         link = ""
+                        onDone()
+                    }
+                },
+            ) { Text("Add account") }
+            TextButton(onClick = onKey, modifier = Modifier.fillMaxWidth()) { Text("Enter a setup key instead") }
+        }
+    }
+}
+
+/** Adding an account from a setup key typed by hand. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SetupKeyScreen(vm: VaultHost, onDone: () -> Unit) {
+    var service by remember { mutableStateOf("") }
+    var account by remember { mutableStateOf("") }
+    var key by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    BackHandler(onBack = onDone)
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { ScreenTitle("Enter a setup key") },
+            navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+        )
+    }) { pad ->
+        Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(service, { service = it; error = null }, label = { Text("Service") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(account, { account = it; error = null }, label = { Text("Account") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                key, { key = it; error = null },
+                label = { Text("Setup key") },
+                supportingText = { Text("Spaces don't matter.") },
+                textStyle = setupKeyStyle(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            error?.let { StatusText(it) }
+            Button(
+                enabled = account.isNotBlank() && key.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val link = dev.ensui.halite.vault.SetupKey.link(service, account, key)
+                    error = if (link == null) "That setup key has characters that can't be in one. Check it and try again."
+                    else vm.model.addLink(link.toByteArray())
+                    if (error == null) {
+                        key = ""
                         onDone()
                     }
                 },
@@ -522,6 +645,8 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
     var file by remember { mutableStateOf<ByteArray?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val state by vm.model.state.collectAsState()
     val name = "halite-backup-${LocalDate.now()}.halb"
 
     // Asked when the person first saves a backup, not on first launch (DM9).
@@ -597,8 +722,31 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
                     finished()
                 }
             }) { Text("Share…") }
+            if (required) {
+                // Vault entries are deleted, and the button names the service (glossary, D11).
+                val only = state.accounts.singleOrNull()
+                TextButton(onClick = { confirmDelete = true }, enabled = !working, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (only != null) "Delete ${only.title} instead" else "Delete these accounts instead")
+                }
+            }
             Spacer(Modifier.height(8.dp))
         }
+    }
+    if (confirmDelete) {
+        val only = state.accounts.singleOrNull()
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { ScreenTitle(if (only != null) "Delete ${only.title} (${only.account})?" else "Delete these accounts?") },
+            text = { Text("You'll need the service's setup link or QR code again to add it back.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    error = vm.model.deleteUnbackedUp()
+                    if (error == null) onDone()
+                }) { Text(if (only != null) "Delete ${only.title}" else "Delete accounts", color = Halite.colors.danger) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -606,6 +754,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
 @Composable
 private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onDone: () -> Unit) {
     val state by vm.model.state.collectAsState()
+    var confirmDeleteAll by remember { mutableStateOf(false) }
     Scaffold(topBar = {
         TopAppBar(
             title = { ScreenTitle("Settings") },
@@ -633,6 +782,17 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onDone: () -> Un
                 },
             )
             ListItem(headlineContent = { Text("Halite Vault ${dev.ensui.halite.vault.BuildConfig.VERSION_NAME}") })
+            HorizontalDivider()
+            ListItem(
+                headlineContent = { Text("Delete all accounts and start over…", color = Halite.colors.danger) },
+                modifier = Modifier.clickable(role = Role.Button) { confirmDeleteAll = true },
+            )
+        }
+    }
+    if (confirmDeleteAll) {
+        DeleteAllDialog(count = state.accountCount, onDismiss = { confirmDeleteAll = false }) {
+            confirmDeleteAll = false
+            vm.launch { startOver() }
         }
     }
 }
