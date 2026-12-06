@@ -717,37 +717,47 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
     val state by vm.model.state.collectAsState()
     val name = "halite-backup-${LocalDate.now()}.halb"
 
-    // Reminders are offered once, right after the first backup is saved, with a sentence before
-    // the system prompt (DM9, vault.md section 9). The screen is left only once the prompt is
-    // answered, so its answer always arrives here.
-    var offerReminders by remember { mutableStateOf(false) }
-    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onDone() }
+    // How the backup left (vault.md section 6, states): the screen says so, and [Done] leaves.
+    var outcome by remember { mutableStateOf<dev.ensui.halite.vault.BackupOutcome?>(null) }
+    var saveFailed by remember { mutableStateOf(false) }
+    var explainBack by remember { mutableStateOf(false) }
 
-    fun finished() {
+    // Reminders are offered once, right after the first backup is saved, with a sentence before
+    // the system prompt (DM9, vault.md section 9), over the outcome screen.
+    var offerReminders by remember { mutableStateOf(false) }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    fun finished(how: dev.ensui.halite.vault.BackupOutcome) {
         dev.ensui.halite.vault.BackupReminderWorker.dismiss(context)
         vm.model.backupDone()
         pass = ""
         pass2 = ""
         file?.fill(0)
         file = null
+        outcome = how
         if (vm.model.shouldOfferReminders(granted = !dev.ensui.halite.vault.BackupReminderWorker.canAsk(context))) {
             offerReminders = true
-        } else {
-            onDone()
         }
     }
 
     fun notNow() {
         offerReminders = false
         vm.model.remindersOffered()
-        onDone()
     }
+
+    // The first, required backup has no Cancel; Back says why instead (vault.md section 6).
+    BackHandler(enabled = required && outcome == null) { explainBack = true }
 
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val bytes = file
         if (uri != null && bytes != null) {
             val ok = runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } != null }.getOrDefault(false)
-            if (ok) finished() else error = "The backup couldn't be saved there."
+            if (ok) {
+                finished(dev.ensui.halite.vault.BackupOutcome.Saved(displayName(context, uri) ?: name, state.accountCount))
+            } else {
+                saveFailed = true
+                error = "Couldn't save the backup: the place you chose didn't accept the file."
+            }
         }
     }
 
@@ -764,6 +774,25 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
             working = false
             made.onFailure { error = it.message }.onSuccess { file = it; then(it) }
         }
+    }
+
+    outcome?.let { done ->
+        BackHandler(onBack = onDone)
+        Scaffold(topBar = { TopAppBar(title = { ScreenTitle("Back up your accounts") }) }) { pad ->
+            Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                    Text(done.title, style = MaterialTheme.typography.titleMedium)
+                    Text(done.detail)
+                }
+                Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+            }
+        }
+        if (offerReminders) ReminderOffer(onTurnOn = {
+            offerReminders = false
+            vm.model.remindersOffered()
+            askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }, onNotNow = ::notNow)
+        return
     }
 
     Scaffold(topBar = {
@@ -810,7 +839,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
             // Step 4: on once the passphrase is long enough, matches and is acknowledged.
             val ready = pass.length >= MIN_PASSPHRASE && pass == pass2 && saved && !working
             Button(enabled = ready, modifier = Modifier.fillMaxWidth(), onClick = { make { save.launch(name) } }) {
-                Text(if (working) "Encrypting…" else "Save to a file")
+                Text(if (working) "Encrypting…" else if (saveFailed) "Try again" else "Save to a file")
             }
             OutlinedButton(enabled = ready, modifier = Modifier.fillMaxWidth(), onClick = {
                 make { bytes ->
@@ -820,7 +849,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
                     val send = Intent(Intent.ACTION_SEND).setType("application/octet-stream")
                         .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     context.startActivity(Intent.createChooser(send, "Share the backup"))
-                    finished()
+                    finished(dev.ensui.halite.vault.BackupOutcome.Shared)
                 }
             }) { Text("Share…") }
             if (required) {
@@ -833,19 +862,11 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
             Spacer(Modifier.height(8.dp))
         }
     }
-    if (offerReminders) {
+    if (explainBack) {
         AlertDialog(
-            onDismissRequest = ::notNow,
-            title = { ScreenTitle("Get a reminder when accounts aren't in your backup?") },
-            text = { Text("Halite Vault reminds you at most once a month.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    offerReminders = false
-                    vm.model.remindersOffered()
-                    askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                }) { Text("Turn on reminders") }
-            },
-            dismissButton = { TextButton(onClick = ::notNow) { Text("Not now") } },
+            onDismissRequest = { explainBack = false },
+            text = { Text("Your first backup is needed before you go on.") },
+            confirmButton = { TextButton(onClick = { explainBack = false }) { Text("Back up now") } },
         )
     }
     if (confirmDelete) {
@@ -865,6 +886,25 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
         )
     }
 }
+
+/** The reminders offer (DM9, vault.md section 9): only [onTurnOn] opens the system prompt. */
+@Composable
+private fun ReminderOffer(onTurnOn: () -> Unit, onNotNow: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onNotNow,
+        title = { ScreenTitle("Get a reminder when accounts aren't in your backup?") },
+        text = { Text("Halite Vault reminds you at most once a month.") },
+        confirmButton = { TextButton(onClick = onTurnOn) { Text("Turn on reminders") } },
+        dismissButton = { TextButton(onClick = onNotNow) { Text("Not now") } },
+    )
+}
+
+/** The name the person gave the file in the system picker, if it says. */
+private fun displayName(context: android.content.Context, uri: android.net.Uri): String? = runCatching {
+    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) else null
+    }
+}.getOrNull()
 
 /** The shortest backup passphrase. */
 private const val MIN_PASSPHRASE = 12

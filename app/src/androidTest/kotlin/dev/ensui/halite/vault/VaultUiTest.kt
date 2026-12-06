@@ -7,7 +7,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.printToString
@@ -44,7 +45,7 @@ import org.junit.runner.RunWith
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class VaultUiTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val link = "otpauth://totp/GitHub:me@example.net?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"
     private val forge = "otpauth://totp/Forge:ops@example.net?secret=KRSXG5CTMVRXEZLU&issuer=Forge"
@@ -145,6 +146,11 @@ class VaultUiTest {
         // Show and hide.
         compose.onNodeWithContentDescription("Show Passphrase").performClick()
         compose.onNodeWithContentDescription("Hide Passphrase").assertIsDisplayed()
+        // No Cancel on the first backup: Back says why instead.
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor("Your first backup is needed before you go on.")
+        compose.onNodeWithText("Back up now").performClick()
+        waitFor("Back up your accounts")
         compose.onRoot().tryPerformAccessibilityChecks()
     }
 

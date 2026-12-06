@@ -289,6 +289,13 @@ class AppModelTest {
         assertEquals(Phase.UNLOCKED, m.state.value.phase)
     }
 
+    @Test fun backupOutcomes() {
+        assertEquals("Backup saved", BackupOutcome.Saved("halite-backup-2026-12-02.halb", 3).title)
+        assertEquals("halite-backup-2026-12-02.halb, 3 accounts.", BackupOutcome.Saved("halite-backup-2026-12-02.halb", 3).detail)
+        assertEquals("b.halb, 1 account.", BackupOutcome.Saved("b.halb", 1).detail)
+        assertEquals("Check it arrived where you sent it: Halite Vault can't tell.", BackupOutcome.Shared.detail)
+    }
+
     @Test fun mergeSentences() {
         assertEquals("Added 1 account.", Merged(1, 0).sentence())
         assertEquals("Added 3 accounts. 2 were already here.", Merged(3, 2).sentence())
