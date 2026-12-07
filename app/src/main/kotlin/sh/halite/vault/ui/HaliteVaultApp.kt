@@ -561,6 +561,22 @@ private fun Unlocked(vm: VaultHost) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            // vault.md §3, search with no results.
+            if (state.accounts.isEmpty() && state.query.isNotBlank()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        "No accounts match “${state.query.trim()}”.",
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    TextButton(onClick = { vm.model.search("") }) { Text("Clear search") }
+                }
+                return@Column
+            }
             if (state.highlighted.isNotEmpty()) {
                 LaunchedEffect(state.highlighted) {
                     // After every row's fade has ended (clearing restarts their effects).

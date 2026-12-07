@@ -174,7 +174,13 @@ class VaultUiTest {
 
         compose.onNodeWithText("Search accounts").performTextInput("forge")
         compose.waitUntil(5_000) { rows("GitHub, me@example.net").isEmpty() }
-        compose.onNodeWithText("Search accounts").performTextReplacement("")
+        // No results: said, with a way back (vault.md §3).
+        compose.onNodeWithText("Search accounts").performTextReplacement("gitlab")
+        waitFor("No accounts match “gitlab”.")
+        compose.onRoot().tryPerformAccessibilityChecks()
+        compose.onNodeWithText("Clear search").performClick()
+        waitForRow("GitHub, me@example.net")
+        waitForRow("Forge, ops@example.net")
 
         compose.onNodeWithText("Edit").performClick()
         compose.onNodeWithContentDescription("Edit GitHub, me@example.net").performClick()
