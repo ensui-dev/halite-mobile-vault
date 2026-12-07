@@ -119,9 +119,10 @@ final class CoreVault: OpenVault {
     func lock() { vault.lock() }
 }
 
-/// The vault's folder stays out of iCloud and device-transfer backups (vault.md §9): the
-/// encrypted backup file is the only copy, as on Android. Its key is this-device-only anyway, so
-/// a copied vault couldn't be opened, but it shouldn't leave the phone either.
+/// The vault's folder stays out of iCloud and computer (Finder) backups (vault.md §9): the
+/// encrypted backup file is the only copy, as on Android. Apple doesn't say whether
+/// device-to-device transfer honours the flag, but the key is this-device-only, so a transferred
+/// vault couldn't be opened anyway.
 public enum VaultFolder {
     /// Creates the folder if needed, owner-only (0700, as the core makes it), and excludes it
     /// (and so everything in it) from backups. An existing folder is made owner-only too.

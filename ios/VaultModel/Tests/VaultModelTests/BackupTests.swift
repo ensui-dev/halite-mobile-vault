@@ -1,0 +1,75 @@
+import Foundation
+import XCTest
+@testable import VaultModel
+
+final class BackupFormTests: XCTestCase {
+    func testTheCountShowsOnlyWhileTooShort() {
+        var f = BackupForm()
+        XCTAssertNil(f.count)
+        f.passphrase = "correct"
+        XCTAssertEqual(f.count, "7 of 12 characters")
+        f.passphrase = "correct hors"
+        XCTAssertNil(f.count)
+    }
+
+    func testAMismatchIsSaidOnceTheSecondIsComplete() {
+        var f = BackupForm()
+        f.passphrase = "correct horse"
+        f.again = "correct"
+        XCTAssertFalse(f.mismatch, "still typing")
+        f.again = "correct horsf"
+        XCTAssertTrue(f.mismatch)
+        f.again = "correct horse"
+        XCTAssertFalse(f.mismatch)
+    }
+
+    func testReadyNeedsLengthMatchAndTheTick() {
+        var f = BackupForm()
+        f.passphrase = "short"
+        f.again = "short"
+        f.acknowledged = true
+        XCTAssertFalse(f.ready, "too short")
+        f.passphrase = "correct horse battery"
+        f.again = "correct horse battery"
+        XCTAssertFalse(f.ready, "the change unticked it")
+        f.acknowledged = true
+        XCTAssertTrue(f.ready)
+    }
+
+    func testChangingEitherPassphraseUnticks() {
+        var f = BackupForm()
+        f.passphrase = "correct horse battery"
+        f.again = "correct horse battery"
+        f.acknowledged = true
+        f.again = "correct horse batter"
+        XCTAssertFalse(f.acknowledged)
+        f.again = "correct horse battery"
+        f.acknowledged = true
+        f.passphrase = "correct horse battery!"
+        XCTAssertFalse(f.acknowledged)
+        f.acknowledged = true
+        f.passphrase = "correct horse battery!"
+        XCTAssertTrue(f.acknowledged, "setting the same text isn't a change")
+    }
+
+    func testFileNameIsTheLocalDay() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Europe/Lisbon")!
+        let date = ISO8601DateFormatter().date(from: "2026-12-02T23:30:00Z")!
+        XCTAssertEqual(Backup.fileName(on: date, calendar: cal), "halite-backup-2026-12-02.halb")
+        cal.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        XCTAssertEqual(Backup.fileName(on: date, calendar: cal), "halite-backup-2026-12-03.halb")
+    }
+
+    func testSentences() {
+        XCTAssertEqual(BackupOutcome.saved(name: "halite-backup-2026-12-02.halb", accounts: 3).detail, "halite-backup-2026-12-02.halb, 3 accounts.")
+        XCTAssertEqual(BackupOutcome.saved(name: "b.halb", accounts: 1).detail, "b.halb, 1 account.")
+        XCTAssertEqual(BackupOutcome.shared.title, "Backup handed to Share")
+        XCTAssertEqual(Backup.staleSentence(notBackedUp: 2), "2 accounts aren't in your backup yet.")
+        XCTAssertEqual(Backup.staleSentence(notBackedUp: 1), "1 account isn't in your backup yet.")
+        XCTAssertEqual(Backup.staleSentence(notBackedUp: 0), "Recent changes aren't in your backup yet.")
+        XCTAssertEqual(backupFailure("The disk is full."), "Couldn't save the backup: the disk is full.")
+        XCTAssertEqual(backupFailure("iCloud Drive is off"), "Couldn't save the backup: iCloud Drive is off.")
+        XCTAssertEqual(backupFailure("URL refused."), "Couldn't save the backup: URL refused.")
+    }
+}

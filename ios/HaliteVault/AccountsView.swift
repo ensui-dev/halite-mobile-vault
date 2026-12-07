@@ -10,6 +10,12 @@ struct AccountsView: View {
     let model: AppModel
     @State private var query = ""
     @State private var adding = false
+    /// Back up from the stale banner (Cancel allowed).
+    @State private var backingUp = false
+    /// The first, required backup (D30): shown once the first account is in, until its [Done].
+    /// Kept apart from `backupNeed`, which turns `.none` as soon as the file is saved, so the
+    /// outcome stays on screen until the person leaves it.
+    @State private var requiredBackup = false
     @State private var editing: AccountInfo?
     @State private var copied: UInt64?
     @Environment(\.haliteColors) private var colors
@@ -19,6 +25,9 @@ struct AccountsView: View {
     var body: some View {
         NavigationStack {
             List {
+                if model.backupNeed == .stale {
+                    Section { staleBanner }
+                }
                 if !model.accounts.isEmpty {
                     Section {
                         ForEach(model.accounts, id: \.id) { account in
@@ -52,7 +61,11 @@ struct AccountsView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
             }
-            .sheet(isPresented: $adding) { AddAccountView(model: model) }
+            .sheet(isPresented: $adding, onDismiss: checkRequiredBackup) { AddAccountView(model: model) }
+            .sheet(isPresented: $backingUp) { BackupView(model: model, required: false) { backingUp = false } }
+            .fullScreenCover(isPresented: $requiredBackup) { BackupView(model: model, required: true) { requiredBackup = false } }
+            .onAppear(perform: checkRequiredBackup)
+            .onChange(of: model.backupNeed) { checkRequiredBackup() }
             .navigationDestination(item: $editing) { account in
                 AccountView(model: model, account: account)
             }
@@ -64,6 +77,25 @@ struct AccountsView: View {
                 try? await Task.sleep(for: .seconds(1))
             }
         }
+    }
+
+    /// The required backup starts once nothing else is on screen (the Add sheet has closed).
+    private func checkRequiredBackup() {
+        if model.backupNeed == .first && !adding && !backingUp { requiredBackup = true }
+    }
+
+    /// Pattern 4, calm: changes that aren't in the backup yet.
+    private var staleBanner: some View {
+        HStack(spacing: 12) {
+            HaliteIconView(.info, size: 20).foregroundStyle(colors.info).accessibilityHidden(true)
+            Text(Backup.staleSentence(notBackedUp: model.notBackedUp))
+                .font(HaliteType.body)
+                .foregroundStyle(colors.infoSubtleOn)
+            Spacer(minLength: 8)
+            Button("Back up") { backingUp = true }
+                .buttonStyle(.halite(.quiet))
+        }
+        .listRowBackground(colors.infoSubtle)
     }
 
     @ViewBuilder private var emptyState: some View {

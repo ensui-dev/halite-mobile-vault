@@ -175,6 +175,20 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(merged.sentence, "That account was already here.")
     }
 
+    func testTheStaleBannerCountsAccountsNotInTheBackup() async throws {
+        let m = model()
+        await m.setup()
+        m.addLink(Data(github.utf8))
+        _ = try await m.backup(passphrase: Data("correct horse battery".utf8))
+        m.backupDone()
+        XCTAssertEqual(m.notBackedUp, 0)
+        m.addLink(Data(bank.utf8))
+        XCTAssertEqual(m.backupNeed, .stale)
+        XCTAssertEqual(m.notBackedUp, 1)
+        m.lock()
+        XCTAssertEqual(m.notBackedUp, 0, "nothing stays when locked")
+    }
+
     func testTheFirstBackupsWayOutDeletesTheNewAccounts() async {
         let m = model()
         await m.setup()

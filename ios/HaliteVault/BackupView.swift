@@ -1,0 +1,277 @@
+import HaliteCore
+import HaliteUI
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+import VaultModel
+
+/// Back up (vault.md §6): the explanation, the passphrase twice, the acknowledgement, then Save
+/// to a file or Share…. `required`: the first backup, with no Cancel and DM12's way out.
+struct BackupView: View {
+    let model: AppModel
+    let required: Bool
+    let done: () -> Void
+    @Environment(\.haliteColors) private var colors
+    @State private var form = BackupForm()
+    @State private var working = false
+    @State private var error: String?
+    @State private var saveFailed = false
+    @State private var outcome: BackupOutcome?
+    @State private var exporting = false
+    @State private var document: BackupDocument?
+    @State private var confirmingDelete = false
+    @State private var name = Backup.fileName(on: Date())
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let outcome { finished(outcome) } else { steps }
+            }
+            .navigationTitle("Back up your accounts")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if !required && outcome == nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { done() }.disabled(working)
+                    }
+                }
+            }
+        }
+        .interactiveDismissDisabled(required || working)
+        .fileExporter(isPresented: $exporting, document: document, contentType: .data, defaultFilename: name) { result in
+            document = nil
+            switch result {
+            case .success(let url):
+                left(.saved(name: url.lastPathComponent, accounts: model.accountCount))
+            case .failure(let e):
+                saveFailed = true
+                error = backupFailure(e.localizedDescription)
+            }
+        }
+        // Cancelled or done: the encrypted bytes don't stay around.
+        .onChange(of: exporting) { _, open in if !open { document = nil } }
+    }
+
+    // MARK: Steps 1–4
+
+    private var steps: some View {
+        Form {
+            Section {
+                Text("Saves an encrypted copy of your accounts. Keep it somewhere other than this phone.")
+                if required {
+                    Text("This is needed once, now: if Face ID or Touch ID changes on this iPhone, or its passcode is removed, your accounts can only come back from a backup.")
+                }
+            }
+            Section {
+                PassphraseField(label: "Passphrase", text: $form.passphrase)
+                if let count = form.count {
+                    Text(count).font(HaliteType.detail.monospacedDigit()).foregroundStyle(colors.textMuted)
+                }
+                PassphraseField(label: "Passphrase again", text: $form.again)
+                if form.mismatch {
+                    Text("The two passphrases don't match.").font(HaliteType.detail).foregroundStyle(colors.danger)
+                }
+            }
+            .disabled(working)
+            Section {
+                Toggle("I've saved it", isOn: $form.acknowledged)
+                    .toggleStyle(CheckboxToggleStyle())
+                    .disabled(working)
+            } header: {
+                Text("Halite Vault can't recover this passphrase. Keep it somewhere safe.")
+                    .font(HaliteType.body)
+                    .foregroundStyle(colors.textDefault)
+                    .textCase(nil)
+            }
+            if let error {
+                Section { Text(error).foregroundStyle(colors.danger) }
+            }
+            Section {
+                VStack(spacing: 12) {
+                    Button { make { save($0) } } label: {
+                        Text(working ? "Encrypting…" : saveFailed ? "Try again" : "Save to a file").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.halite(.primary))
+                    Button { make { share($0) } } label: {
+                        Text("Share…").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.halite(.secondary))
+                }
+                .disabled(!form.ready || working)
+                if required {
+                    Button { confirmingDelete = true } label: {
+                        Text(deleteLabel).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.halite(.quiet))
+                    .disabled(working)
+                }
+            }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+        }
+        .alert(deleteTitle, isPresented: $confirmingDelete) {
+            Button(only.map { "Delete \($0.title)" } ?? "Delete accounts", role: .destructive) {
+                if let e = model.deleteUnbackedUp() { error = e } else { done() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You'll need the service's setup link or QR code again to add it back.")
+        }
+    }
+
+    /// The account the first backup is for, when there's one (the usual case).
+    private var only: AccountInfo? { model.accounts.count == 1 ? model.accounts.first : nil }
+
+    /// DM12: the button names the service (glossary D11: Halite Vault entries are deleted).
+    private var deleteLabel: String { only.map { "Delete \($0.title) instead" } ?? "Delete these accounts instead" }
+
+    private var deleteTitle: String {
+        guard let a = only else { return "Delete these accounts?" }
+        return a.issuer.isEmpty ? "Delete \(a.title)?" : "Delete \(a.title) (\(a.account))?"
+    }
+
+    /// Encrypts (Argon2id, off the main thread), then hands the file on.
+    private func make(then: @escaping (Data) -> Void) {
+        guard form.ready, !working else { return }
+        working = true
+        error = nil
+        name = Backup.fileName(on: Date())
+        let passphrase = Data(form.passphrase.utf8)
+        Task {
+            do {
+                let file = try await model.backup(passphrase: passphrase)
+                working = false
+                then(file)
+            } catch {
+                working = false
+                self.error = backupFailure(describe(error))
+            }
+        }
+    }
+
+    private func save(_ file: Data) {
+        document = BackupDocument(data: file)
+        exporting = true
+    }
+
+    /// The system share sheet, with the file under its backup name. The copy made for it is
+    /// deleted once the sheet closes.
+    private func share(_ file: Data) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("share", isDirectory: true)
+        let url = dir.appendingPathComponent(name)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try file.write(to: url, options: [.atomic, .completeFileProtection])
+        } catch {
+            self.error = backupFailure(error.localizedDescription)
+            return
+        }
+        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        sheet.completionWithItemsHandler = { _, completed, _, activityError in
+            try? FileManager.default.removeItem(at: url)
+            if let activityError {
+                error = backupFailure(activityError.localizedDescription)
+            } else if completed {
+                left(.shared)
+            }
+        }
+        present(sheet)
+    }
+
+    /// The backup left the app: the vault records it, and the passphrase is forgotten.
+    private func left(_ how: BackupOutcome) {
+        model.backupDone()
+        form.clear()
+        saveFailed = false
+        error = nil
+        outcome = how
+        AccessibilityNotification.Announcement("\(how.title). \(how.detail)").post()
+    }
+
+    // MARK: The outcome
+
+    private func finished(_ outcome: BackupOutcome) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(outcome.title).font(HaliteType.titleSection).accessibilityAddTraits(.isHeader)
+                Text(outcome.detail).font(HaliteType.body).foregroundStyle(colors.textMuted)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer()
+            Button { done() } label: { Text("Done").frame(maxWidth: .infinity) }
+                .buttonStyle(.halite(.primary))
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The encrypted backup, for the system's save panel.
+struct BackupDocument: FileDocument {
+    static let readableContentTypes: [UTType] = [.data]
+    let data: Data
+
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
+
+/// A passphrase with show/hide (vault.md §6; components.md, secret field).
+struct PassphraseField: View {
+    let label: String
+    @Binding var text: String
+    @State private var shown = false
+    @Environment(\.haliteColors) private var colors
+
+    var body: some View {
+        HStack {
+            Group {
+                if shown {
+                    TextField(label, text: $text)
+                } else {
+                    SecureField(label, text: $text)
+                }
+            }
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .textContentType(nil)
+            Button { shown.toggle() } label: {
+                HaliteIconView(shown ? .eyeSlash : .eye, size: 20).foregroundStyle(colors.actionPrimary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(shown ? "Hide \(label)" : "Show \(label)")
+        }
+    }
+}
+
+/// A checkbox row: the whole row toggles; screen readers hear a toggle with its state.
+struct CheckboxToggleStyle: ToggleStyle {
+    @Environment(\.haliteColors) private var colors
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack(spacing: 12) {
+                HaliteIconView(configuration.isOn ? .checkCircleFill : .circle, size: 24)
+                    .foregroundStyle(configuration.isOn ? colors.actionPrimary : colors.borderStrong)
+                configuration.label.foregroundStyle(colors.textDefault)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(enabled ? 1 : 0.5)
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+    }
+}
+
+/// Presents a UIKit controller over whatever is on screen (the share sheet).
+@MainActor
+func present(_ controller: UIViewController) {
+    let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
+    guard var top = scene?.keyWindow?.rootViewController else { return }
+    while let next = top.presentedViewController { top = next }
+    controller.popoverPresentationController?.sourceView = top.view
+    top.present(controller, animated: true)
+}

@@ -1,0 +1,80 @@
+import Foundation
+
+/// The Back up screen's rules (vault.md §6), without UI, the same as on Android.
+public enum Backup {
+    /// The shortest backup passphrase.
+    public static let minPassphrase = 12
+
+    /// "halite-backup-2026-12-02.halb", in the phone's own calendar day.
+    public static func fileName(on date: Date, calendar: Calendar = .current) -> String {
+        let d = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "halite-backup-%04d-%02d-%02d.halb", d.year ?? 0, d.month ?? 0, d.day ?? 0)
+    }
+
+    /// The Accounts banner while changes aren't in the backup: "2 accounts aren't in your backup
+    /// yet.", or, after renames or deletions only, "Recent changes aren't in your backup yet."
+    public static func staleSentence(notBackedUp: Int) -> String {
+        switch notBackedUp {
+        case 0: "Recent changes aren't in your backup yet."
+        case 1: "1 account isn't in your backup yet."
+        default: "\(notBackedUp) accounts aren't in your backup yet."
+        }
+    }
+}
+
+/// The passphrase, its repeat and the acknowledgement.
+public struct BackupForm: Equatable, Sendable {
+    /// Changing either passphrase unticks the acknowledgement: it was for a different passphrase.
+    public var passphrase = "" { didSet { if passphrase != oldValue { acknowledged = false } } }
+    public var again = "" { didSet { if again != oldValue { acknowledged = false } } }
+    /// "Halite Vault can't recover this passphrase. Keep it somewhere safe." [I've saved it]
+    public var acknowledged = false
+
+    public init() {}
+
+    /// The live count while the passphrase is too short: "8 of 12 characters".
+    public var count: String? {
+        let n = passphrase.count
+        return n == 0 || n >= Backup.minPassphrase ? nil : "\(n) of \(Backup.minPassphrase) characters"
+    }
+
+    /// Said under the second field as soon as it's complete (as long as the first) and differs.
+    public var mismatch: Bool { !again.isEmpty && again.count >= passphrase.count && again != passphrase }
+
+    /// Save to a file and Share… turn on: long enough, the same twice, acknowledged.
+    public var ready: Bool { passphrase.count >= Backup.minPassphrase && passphrase == again && acknowledged }
+
+    /// Forgets the passphrase once the backup has left.
+    public mutating func clear() { self = BackupForm() }
+}
+
+/// How the backup left the app; the screen says so before [Done].
+public enum BackupOutcome: Equatable, Sendable {
+    case saved(name: String, accounts: Int)
+    case shared
+
+    public var title: String {
+        switch self {
+        case .saved: "Backup saved"
+        case .shared: "Backup handed to Share"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case let .saved(name, accounts): "\(name), \(accounts == 1 ? "1 account" : "\(accounts) accounts")."
+        case .shared: "Check it arrived where you sent it: Halite Vault can't tell."
+        }
+    }
+}
+
+/// "Couldn't save the backup: <the reason, in plain words>."
+public func backupFailure(_ reason: String) -> String {
+    var r = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+    while r.hasSuffix(".") { r.removeLast() }
+    // "The operation…" reads on after the colon in lower case; "URL…" or "iCloud…" stay as they are.
+    if let first = r.first, first.isUppercase, r.dropFirst().first?.isLowercase == true {
+        r = first.lowercased() + r.dropFirst()
+    }
+    return "Couldn't save the backup: \(r)."
+}
