@@ -366,6 +366,22 @@ class AppModel(
      * Restoring from Settings (DM13), after [readBackup]: adds the backup's accounts that
      * aren't here yet (the same setup key is the same account, whatever its names).
      */
+    /**
+     * Check backup file (vault.md §7a): opens it with [passphrase] and compares it with the
+     * accounts here. Nothing on the phone changes, not even the backup reminder. The core's
+     * errors come back as they are, for the screen to show as Restore does.
+     */
+    suspend fun checkBackup(file: ByteArray, passphrase: ByteArray): Result<Checked> {
+        try {
+            val v = vault ?: return Result.failure(IllegalStateException("Halite Vault is locked."))
+            return Result.success(withContext(io) { store.checkBackup(file, passphrase, v) })
+        } catch (e: CoreException) {
+            return Result.failure(e)
+        } finally {
+            passphrase.fill(0)
+        }
+    }
+
     suspend fun mergeRestored(): Result<Merged> {
         val v = vault ?: return Result.failure(IllegalStateException("Halite Vault is locked."))
         return try {

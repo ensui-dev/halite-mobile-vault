@@ -41,6 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -399,6 +400,34 @@ class VaultUiTest {
         waitFor("Restored 2 accounts.")
         waitForRow("GitHub, me@example.net")
         waitForRow("Forge, ops@example.net")
+    }
+
+    @Test fun checkingABackupFileComparesItWithThePhone() {
+        twoAccounts()
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Check backup file").performScrollTo().performClick()
+        waitFor("Choose backup file")
+        compose.onNodeWithText("Check").assertIsNotEnabled()
+        compose.onRoot().tryPerformAccessibilityChecks()
+        // The real core (the system file picker can't be driven from here, so the file goes
+        // straight to the model): a backup of both accounts, then one more on the phone.
+        var file: ByteArray? = null
+        host.launch { file = backup("correct horse battery staple".toByteArray()).getOrThrow() }
+        until { file != null }
+        var all: sh.halite.vault.Checked? = null
+        host.launch { all = checkBackup(file!!, "correct horse battery staple".toByteArray()).getOrThrow() }
+        until { all != null }
+        assertEquals(sh.halite.vault.Checked(inBackup = 2, onPhone = 2, missing = 0), all)
+        compose.runOnIdle { host.model.addLink("otpauth://totp/Third:x@example.net?secret=MFRGGZDFMZTWQ2LK&issuer=Third".toByteArray()) }
+        var some: sh.halite.vault.Checked? = null
+        host.launch { some = checkBackup(file!!, "correct horse battery staple".toByteArray()).getOrThrow() }
+        until { some != null }
+        assertEquals(sh.halite.vault.Checked(inBackup = 2, onPhone = 3, missing = 1), some)
+        var wrong: Throwable? = null
+        host.launch { wrong = checkBackup(file!!, "not the passphrase".toByteArray()).exceptionOrNull() }
+        until { wrong != null }
+        assertTrue(wrong is sh.halite.core.CoreException.WrongPassphrase)
     }
 
     @Test fun theFirstBackupsOnlyWayOutDeletesTheAccount() {

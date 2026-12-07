@@ -25,6 +25,12 @@ interface Store {
 
     /** Adds the read backup's accounts that [into] doesn't have yet (DM13). */
     fun mergeRestored(into: OpenVault): Merged
+
+    /**
+     * Opens a backup read-only (slow: Argon2id) and compares it with [against] by setup key
+     * (vault.md §7a). Nothing is kept or changed.
+     */
+    fun checkBackup(file: ByteArray, passphrase: ByteArray, against: OpenVault): Checked
     fun delete()
 }
 
@@ -40,6 +46,24 @@ data class Merged(val added: Int, val alreadyHere: Int) {
             alreadyHere == 0 -> "Added ${accounts(added)}."
             else -> "Added ${accounts(added)}. $alreadyHere ${if (alreadyHere == 1) "was" else "were"} already here."
         }
+    }
+}
+
+/**
+ * What checking a backup found (vault.md §7a): it opened; the accounts in it and on the phone,
+ * and how many of the phone's it lacks.
+ */
+data class Checked(val inBackup: Int, val onPhone: Int, val missing: Int) {
+    val title get() = "This backup opens with that passphrase."
+
+    /** "It has all 12 accounts on this phone." / "3 accounts on this phone aren't in it." */
+    val detail get() = when {
+        inBackup == 0 -> "This backup has no accounts."
+        onPhone == 0 -> "It has ${if (inBackup == 1) "1 account" else "$inBackup accounts"}. There are none on this phone to compare with."
+        missing == 1 -> "1 account on this phone isn't in it."
+        missing > 1 -> "$missing accounts on this phone aren't in it."
+        onPhone == 1 -> "It has the account on this phone."
+        else -> "It has all $onPhone accounts on this phone."
     }
 }
 
@@ -108,6 +132,12 @@ class CoreStore(dir: String) : Store {
         restored = null
         return Merged(r.added.toInt(), r.alreadyHere.toInt())
     }
+
+    override fun checkBackup(file: ByteArray, passphrase: ByteArray, against: OpenVault): Checked =
+        sh.halite.core.openBackup(file, passphrase).use { contents ->
+            val r = (against as CoreVault).vault.checkBackup(contents)
+            Checked(inBackup = r.inBackup.toInt(), onPhone = r.onPhone.toInt(), missing = r.missing.size)
+        }
 
     override fun delete() = store.delete()
 }
