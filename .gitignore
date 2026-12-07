@@ -12,3 +12,4 @@ local.properties
 /ios/VaultModel/.build/
 xcuserdata/
 *.xcuserstate
+/ios/Config/Local.xcconfig

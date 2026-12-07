@@ -167,6 +167,17 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model().phase, .setup)
     }
 
+    func testCoreErrorsShowTheirSentenceNotTheirType() async {
+        let m = model()
+        await m.setup()
+        let message = m.addLink(Data("https://example.net".utf8))
+        XCTAssertNotNil(message)
+        XCTAssertFalse(message!.contains("CoreError"), message!)
+        XCTAssertFalse(message!.contains("message:"), message!)
+        m.addLink(Data(github.utf8))
+        XCTAssertEqual(m.addLink(Data(github.utf8)), "This account is already in the list.")
+    }
+
     func testMergedSentences() {
         XCTAssertEqual(Merged(added: 0, alreadyHere: 0).sentence, "This backup has no accounts.")
         XCTAssertEqual(Merged(added: 0, alreadyHere: 3).sentence, "All 3 accounts were already here.")

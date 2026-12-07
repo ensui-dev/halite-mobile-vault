@@ -37,7 +37,7 @@ struct RootView: View {
         case .setup: WelcomeView(model: model)
         case .locked: LockedView(model: model)
         case .keyLost: KeyLostView(model: model)
-        case .unlocked: CodesView(model: model)
+        case .unlocked: AccountsView(model: model)
         }
     }
 }
@@ -48,14 +48,15 @@ struct WelcomeView: View {
     @Environment(\.haliteColors) private var colors
 
     var body: some View {
-        CenteredMessage(icon: .lock, title: "Your codes, protected",
-                        text: "Halite Vault keeps your two-factor codes encrypted on this iPhone. Opening it needs Face ID, Touch ID or your passcode.",
+        CenteredMessage(icon: .lock, title: "Your codes, on this phone",
+                        text: "Halite Vault keeps your two-factor codes in an encrypted vault on this phone. Opening it needs Face ID, Touch ID or your passcode.",
+                        detail: "After your first account, you'll save an encrypted backup. It's the only way back if this phone's fingerprints or face change.",
                         status: model.status) {
-            Button("Set up Halite Vault") { Task { await model.setup() } }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+            Button { Task { await model.setup() } } label: { Text("Get started").frame(maxWidth: .infinity) }
+                .buttonStyle(.halite(.primary))
                 .disabled(model.busy)
-            Button("Restore a backup") {}
+            Button { } label: { Text("Restore from backup file").frame(maxWidth: .infinity) }
+                .buttonStyle(.halite(.secondary))
                 .disabled(model.busy)
         }
     }
@@ -67,11 +68,10 @@ struct LockedView: View {
 
     var body: some View {
         CenteredMessage(icon: .lock, title: "Halite Vault is locked",
-                        text: model.lockedAfterAway ? "It locked after a minute away." : nil,
+                        text: model.lockedAfterAway ? "Locked after 1 minute away." : nil, detail: nil,
                         status: model.status) {
-            Button("Unlock") { Task { await model.unlock() } }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+            Button { Task { await model.unlock() } } label: { Text("Unlock").frame(maxWidth: .infinity) }
+                .buttonStyle(.halite(.primary))
                 .disabled(model.busy)
         }
         .task { await model.unlock() }
@@ -81,42 +81,27 @@ struct LockedView: View {
 /// The key stopped working (D30): the accounts come back from the backup file.
 struct KeyLostView: View {
     let model: AppModel
+    @State private var confirmingStartOver = false
+    @State private var typed = ""
 
     var body: some View {
         CenteredMessage(icon: .lock, title: "Restore your accounts",
                         text: "Face ID or Touch ID changed on this iPhone, or its passcode was removed, so the key that opens your accounts stopped working. Restore them from your backup file.",
-                        status: nil) {
-            Button("Restore a backup") {}
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-            Button("Start over without a backup", role: .destructive) { Task { await model.startOver() } }
+                        detail: nil, status: nil) {
+            Button { } label: { Text("Restore from backup file").frame(maxWidth: .infinity) }
+                .buttonStyle(.halite(.primary))
+            Button { confirmingStartOver = true } label: { Text("Delete all accounts and start over…").frame(maxWidth: .infinity) }
+                .buttonStyle(.halite(.secondary))
         }
-    }
-}
-
-/// The codes (placeholder until the list screen: names and current codes).
-struct CodesView: View {
-    let model: AppModel
-
-    var body: some View {
-        NavigationStack {
-            List(model.accounts, id: \.id) { account in
-                VStack(alignment: .leading) {
-                    Text(account.issuer).font(HaliteType.body)
-                    Text(model.codes[account.id]?.digits ?? "").font(HaliteType.codeRow)
-                }
-            }
-            .overlay {
-                if model.accounts.isEmpty { ContentUnavailableView("No accounts yet", systemImage: "key") }
-            }
-            .navigationTitle("Halite Vault")
-            .toolbar { Button("Lock") { model.lock() } }
-        }
-        .task {
-            while !Task.isCancelled {
-                model.tick()
-                try? await Task.sleep(for: .seconds(1))
-            }
+        .alert("Delete all accounts from this iPhone?", isPresented: $confirmingStartOver) {
+            TextField("Type “delete”", text: $typed)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Delete all accounts", role: .destructive) { Task { await model.startOver() } }
+                .disabled(typed.trimmingCharacters(in: .whitespaces).lowercased() != "delete")
+            Button("Cancel", role: .cancel) { typed = "" }
+        } message: {
+            Text("Only a backup file can bring them back. Type “delete” to confirm.")
         }
     }
 }
@@ -126,6 +111,7 @@ struct CenteredMessage<Buttons: View>: View {
     let icon: HaliteIcon
     let title: String
     let text: String?
+    let detail: String?
     let status: String?
     @ViewBuilder let buttons: () -> Buttons
     @Environment(\.haliteColors) private var colors
@@ -137,6 +123,9 @@ struct CenteredMessage<Buttons: View>: View {
             Text(title).font(HaliteType.titlePage).accessibilityAddTraits(.isHeader)
             if let text {
                 Text(text).font(HaliteType.body).multilineTextAlignment(.center).foregroundStyle(colors.textMuted)
+            }
+            if let detail {
+                Text(detail).font(HaliteType.detail).multilineTextAlignment(.center).foregroundStyle(colors.textMuted)
             }
             if let status {
                 Text(status).font(HaliteType.body).multilineTextAlignment(.center).foregroundStyle(colors.danger)
