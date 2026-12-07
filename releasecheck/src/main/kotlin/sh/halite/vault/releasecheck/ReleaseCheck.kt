@@ -84,7 +84,7 @@ class ReleaseCheck {
 
     @Test fun theMinifiedBuildWorksEndToEnd() {
         // As the launcher opens it (the shell may start it from the background; this process can't).
-        device.executeShellCommand("am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $APP/.MainActivity")
+        device.executeShellCommand("am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $APP/sh.halite.vault.MainActivity")
 
         // Setup: the key in the phone's keystore, the vault through the core (UniFFI over JNA).
         tap("Get started")
@@ -156,7 +156,8 @@ class ReleaseCheck {
 
     private companion object {
         const val TAG = "ReleaseCheck"
-        const val APP = "sh.halite.vault"
+        // The minified build's own ID: never the Vault people use (that one is sh.halite.vault).
+        const val APP = "sh.halite.vault.minified"
         const val PICKER = "com.android.documentsui"
         const val UNLOCK_PROMPT = "Unlock Halite Vault"
         const val PERSON_MS = 90_000L

@@ -41,8 +41,10 @@ scripts/release-check.sh
 - The phone: Android 11 or later, USB debugging on, a screen lock set, unlocked and awake.
 - Setup and unlock need the screen lock: when the phone asks to confirm it's you (twice), enter
   its PIN on the phone. The PIN is never passed in.
-- It clears Halite Vault's data on the phone before and after, deletes the backup file it
-  saved, and uninstalls itself and the app at the end.
+- The build it checks has its own app ID, `sh.halite.vault.minified`, so it installs next to
+  any Halite Vault on the phone and never touches it. It clears that copy's data before and
+  after, deletes the backup file it saved, and uninstalls itself and the copy at the end. If
+  `sh.halite.vault.minified` is already installed, the script stops rather than wipe it.
 - A failure that says the app isn't running is usually R8: see `adb logcat -b crash`, and fix
   the keep rules in `app/proguard-rules.pro`.
 

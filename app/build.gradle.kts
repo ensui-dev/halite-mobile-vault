@@ -48,6 +48,9 @@ android {
         // only fail at runtime; the release build once crashed at launch.
         create("minified") {
             initWith(getByName("debug"))
+            // Its own app ID, next to any installed Vault: the check clears its data and
+            // uninstalls it, which must never touch a real vault.
+            applicationIdSuffix = ".minified"
             isDebuggable = false
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

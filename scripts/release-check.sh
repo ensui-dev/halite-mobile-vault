@@ -5,6 +5,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# The check installs, clears and uninstalls sh.halite.vault.minified (never sh.halite.vault, the
+# Vault people use). It's uninstalled at the end of every run, so one that's already there
+# wasn't put there by this run: refuse rather than wipe it.
+app=sh.halite.vault.minified
+if adb shell pm list packages "$app" | grep -qx "package:$app"; then
+    echo "$app is already installed on the phone. The release check clears its data and uninstalls it," >&2
+    echo "so it won't run over an install it didn't make. If it's left over from an interrupted check," >&2
+    echo "remove it with: adb uninstall $app" >&2
+    exit 1
+fi
+
 echo "Release check on the connected phone. Keep it unlocked and on the USB cable."
 echo "When the phone asks to confirm it's you (twice), enter its PIN on the phone."
 exec ./gradlew :releasecheck:connectedMinifiedAndroidTest "$@"
