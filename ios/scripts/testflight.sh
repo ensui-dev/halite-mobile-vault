@@ -12,7 +12,9 @@
 #   4. without --upload, stop: the archive stays on the Mac for a look;
 #   5. with --upload, refuse a build number already uploaded (the Mac keeps a list), then export
 #      for App Store Connect and upload in one step (xcodebuild -exportArchive, destination
-#      upload; signing managed by Xcode with the App Store Connect API key).
+#      upload). Signing stays automatic: Xcode signs with the Apple Distribution identity in the
+#      halite-signing keychain (setup-distribution-certificate.sh) and makes the App Store
+#      profiles for the app and its AutoFill extension with the App Store Connect API key.
 # The signing keychain is unlocked for the archive and export, and locked again on exit.
 #
 # On the Mac, ~/.halite-signing/testflight.env (never committed) gives:
@@ -48,7 +50,10 @@ if [ "${1:-}" = "--on-mac" ]; then
 
   KC=~/Library/Keychains/halite-signing.keychain-db
   trap 'security lock-keychain "$KC"' EXIT
-  security unlock-keychain -p "$(cat ~/.halite-signing/keychain-password)" "$KC"
+  # The password on stdin, never in argv (where ps would show it). `security` reads a terminal
+  # instead when there is one, so it runs detached from any (setsid).
+  perl -MPOSIX -e 'POSIX::setsid() or die "setsid: $!\n"; exec @ARGV' -- \
+    security unlock-keychain "$KC" < ~/.halite-signing/keychain-password 2>/dev/null
 
   ARCHIVE=build/HaliteVault.xcarchive
   xcodebuild archive -project HaliteVault.xcodeproj -scheme HaliteVault -configuration Release \
@@ -69,6 +74,10 @@ if [ "${1:-}" = "--on-mac" ]; then
   echo "testflight: archived Halite Vault $WANT in $PWD/$ARCHIVE"
 
   [ "$UPLOAD" = yes ] || { echo "testflight: not uploaded (no --upload)"; exit 0; }
+  if ! security find-identity -v -p codesigning "$KC" | grep -q '"Apple Distribution:'; then
+    echo "testflight: no valid Apple Distribution identity in halite-signing; run ~/halite/bin/setup-distribution-certificate.sh" >&2
+    exit 6
+  fi
 
   OPTIONS=build/ExportOptions.plist
   cat > "$OPTIONS" <<PLIST
