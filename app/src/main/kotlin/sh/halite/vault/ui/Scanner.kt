@@ -1,4 +1,4 @@
-package dev.ensui.halite.vault.ui
+package sh.halite.vault.ui
 
 import android.Manifest
 import android.content.pm.PackageManager

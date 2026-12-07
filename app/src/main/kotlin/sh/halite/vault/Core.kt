@@ -1,4 +1,4 @@
-package dev.ensui.halite.vault
+package sh.halite.vault
 
 import dev.ensui.halite.core.AccountInfo
 import dev.ensui.halite.core.BackupNeed

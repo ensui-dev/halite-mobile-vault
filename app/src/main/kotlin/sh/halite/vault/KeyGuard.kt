@@ -1,4 +1,4 @@
-package dev.ensui.halite.vault
+package sh.halite.vault
 
 import android.app.KeyguardManager
 import android.content.Context

@@ -1,4 +1,4 @@
-package dev.ensui.halite.vault.ui
+package sh.halite.vault.ui
 
 import dev.ensui.halite.ui.HaliteMotion
 import android.provider.Settings
@@ -46,8 +46,8 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SegmentedButton
 import dev.ensui.halite.ui.HaliteIcons
-import dev.ensui.halite.vault.Countdown
-import dev.ensui.halite.vault.SetupKey
+import sh.halite.vault.Countdown
+import sh.halite.vault.SetupKey
 import dev.ensui.halite.ui.licences.HaliteLicences
 import dev.ensui.halite.ui.licences.LicenceText
 import dev.ensui.halite.ui.licences.LicencesList
@@ -101,13 +101,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import dev.ensui.halite.vault.VaultHost
+import sh.halite.vault.VaultHost
 import dev.ensui.halite.ui.Halite
 import dev.ensui.halite.ui.HaliteApp
 import dev.ensui.halite.ui.HaliteTheme
-import dev.ensui.halite.vault.Phase
-import dev.ensui.halite.vault.copySensitive
-import dev.ensui.halite.vault.pasteText
+import sh.halite.vault.Phase
+import sh.halite.vault.copySensitive
+import sh.halite.vault.pasteText
 import dev.ensui.halite.core.AccountInfo
 import dev.ensui.halite.core.BackupNeed
 import java.time.LocalDate
@@ -422,7 +422,7 @@ private fun Unlocked(vm: VaultHost) {
     // The title countdown follows the period most accounts use; rows on another one say their own.
     val period = Countdown.mainPeriod(state.codes.values.map { it.period.toInt() })
     val secondsLeft = state.codes.values.firstOrNull { it.period.toInt() == period }?.secondsLeft?.toInt() ?: period
-    val ending = secondsLeft <= dev.ensui.halite.vault.NEXT_CODE_SECONDS
+    val ending = secondsLeft <= sh.halite.vault.NEXT_CODE_SECONDS
 
     Scaffold(
         topBar = {
@@ -467,7 +467,7 @@ private fun Unlocked(vm: VaultHost) {
                     Box(
                         Modifier.size(1.dp).semantics {
                             liveRegion = LiveRegionMode.Polite
-                            contentDescription = "Codes change in ${dev.ensui.halite.vault.NEXT_CODE_SECONDS} seconds"
+                            contentDescription = "Codes change in ${sh.halite.vault.NEXT_CODE_SECONDS} seconds"
                         },
                     )
                 }
@@ -591,7 +591,7 @@ private fun Unlocked(vm: VaultHost) {
                                     Text(
                                         "Changes in $rowLeft s",
                                         style = nextCode(),
-                                        color = if (rowLeft <= dev.ensui.halite.vault.NEXT_CODE_SECONDS) Halite.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (rowLeft <= sh.halite.vault.NEXT_CODE_SECONDS) Halite.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
@@ -796,7 +796,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
     val name = "halite-backup-${LocalDate.now()}.halb"
 
     // How the backup left (vault.md section 6, states): the screen says so, and [Done] leaves.
-    var outcome by remember { mutableStateOf<dev.ensui.halite.vault.BackupOutcome?>(null) }
+    var outcome by remember { mutableStateOf<sh.halite.vault.BackupOutcome?>(null) }
     var saveFailed by remember { mutableStateOf(false) }
     var explainBack by remember { mutableStateOf(false) }
 
@@ -805,15 +805,15 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
     var offerReminders by remember { mutableStateOf(false) }
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
-    fun finished(how: dev.ensui.halite.vault.BackupOutcome) {
-        dev.ensui.halite.vault.BackupReminderWorker.dismiss(context)
+    fun finished(how: sh.halite.vault.BackupOutcome) {
+        sh.halite.vault.BackupReminderWorker.dismiss(context)
         vm.model.backupDone()
         pass = ""
         pass2 = ""
         file?.fill(0)
         file = null
         outcome = how
-        if (vm.model.shouldOfferReminders(granted = !dev.ensui.halite.vault.BackupReminderWorker.canAsk(context))) {
+        if (vm.model.shouldOfferReminders(granted = !sh.halite.vault.BackupReminderWorker.canAsk(context))) {
             offerReminders = true
         }
     }
@@ -831,7 +831,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
         if (uri != null && bytes != null) {
             val ok = runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } != null }.getOrDefault(false)
             if (ok) {
-                finished(dev.ensui.halite.vault.BackupOutcome.Saved(displayName(context, uri) ?: name, state.accountCount))
+                finished(sh.halite.vault.BackupOutcome.Saved(displayName(context, uri) ?: name, state.accountCount))
             } else {
                 saveFailed = true
                 error = "Couldn't save the backup: the place you chose didn't accept the file."
@@ -927,7 +927,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
                     val send = Intent(Intent.ACTION_SEND).setType("application/octet-stream")
                         .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     context.startActivity(Intent.createChooser(send, "Share the backup"))
-                    finished(dev.ensui.halite.vault.BackupOutcome.Shared)
+                    finished(sh.halite.vault.BackupOutcome.Shared)
                 }
             }) { Text("Share…") }
             if (required) {
@@ -1049,9 +1049,9 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
             )
             var reminders by remember { mutableStateOf(vm.model.remindersEnabled) }
             val context = LocalContext.current
-            var notificationsOn by remember { mutableStateOf(dev.ensui.halite.vault.BackupReminderWorker.allowed(context)) }
+            var notificationsOn by remember { mutableStateOf(sh.halite.vault.BackupReminderWorker.allowed(context)) }
             LifecycleResumeEffect(Unit) {
-                notificationsOn = dev.ensui.halite.vault.BackupReminderWorker.allowed(context)
+                notificationsOn = sh.halite.vault.BackupReminderWorker.allowed(context)
                 onPauseOrDispose {}
             }
             ListItem(
@@ -1083,7 +1083,7 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
                 headlineContent = { Text("Auto-lock") },
                 supportingContent = { Text("Locks after 1 minute away.") },
             )
-            ListItem(headlineContent = { Text("Halite Vault ${dev.ensui.halite.vault.BuildConfig.VERSION_NAME}") })
+            ListItem(headlineContent = { Text("Halite Vault ${sh.halite.vault.BuildConfig.VERSION_NAME}") })
             ListItem(
                 headlineContent = { Text("Licences") },
                 supportingContent = { Text("The open-source software in Halite Vault.") },

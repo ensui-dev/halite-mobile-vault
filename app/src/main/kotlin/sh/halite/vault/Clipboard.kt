@@ -1,4 +1,4 @@
-package dev.ensui.halite.vault
+package sh.halite.vault
 
 import android.content.ClipData
 import android.content.ClipDescription

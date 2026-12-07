@@ -1,4 +1,4 @@
-package dev.ensui.halite.vault
+package sh.halite.vault
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
