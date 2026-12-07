@@ -82,6 +82,14 @@ final class BackupFormTests: XCTestCase {
         XCTAssertEqual(Backup.fileLine(name: "b.halb", date: nil), "b.halb")
     }
 
+    func testDeleteAllWording() {
+        XCTAssertEqual(DeleteAll.title(count: 12), "Delete all 12 accounts from this iPhone?")
+        XCTAssertEqual(DeleteAll.title(count: 1), "Delete your account from this iPhone?")
+        XCTAssertEqual(DeleteAll.title(count: nil), "Delete all accounts from this iPhone?")
+        XCTAssertTrue(DeleteAll.confirmed(" Delete "))
+        XCTAssertFalse(DeleteAll.confirmed("delet"))
+    }
+
     func testShareCopiesAreSwept() throws {
         let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("share-test-" + UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tmp) }

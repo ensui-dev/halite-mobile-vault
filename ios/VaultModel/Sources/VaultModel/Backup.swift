@@ -19,7 +19,12 @@ public enum Backup {
     /// "halite-backup-2026-12-01.halb · 1 December 2026": the chosen file, by name and date.
     public static func fileLine(name: String, date: Date?, locale: Locale = .current) -> String {
         guard let date else { return name }
-        return "\(name) · \(date.formatted(Date.FormatStyle(locale: locale).day().month(.wide).year()))"
+        return "\(name) · \(dayLine(date, locale: locale))"
+    }
+
+    /// "1 December 2026" (in the phone's language and order).
+    public static func dayLine(_ date: Date, locale: Locale = .current) -> String {
+        date.formatted(Date.FormatStyle(locale: locale).day().month(.wide).year())
     }
 
     /// The Accounts banner while changes aren't in the backup: "2 accounts aren't in your backup
@@ -51,6 +56,23 @@ public enum ShareFolder {
     /// Deletes every leftover share copy.
     public static func sweep(in tmp: URL = FileManager.default.temporaryDirectory) {
         try? FileManager.default.removeItem(at: url(in: tmp))
+    }
+}
+
+/// Deleting every account (DM14).
+public enum DeleteAll {
+    /// "Delete all 12 accounts from this iPhone?"; nil when the vault can't be opened.
+    public static func title(count: Int?) -> String {
+        switch count {
+        case nil, 0: "Delete all accounts from this iPhone?"
+        case 1: "Delete your account from this iPhone?"
+        case let n?: "Delete all \(n) accounts from this iPhone?"
+        }
+    }
+
+    /// The person typed "delete" (any case, spaces around ignored).
+    public static func confirmed(_ typed: String) -> Bool {
+        typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "delete"
     }
 }
 

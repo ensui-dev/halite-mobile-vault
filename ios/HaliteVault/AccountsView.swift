@@ -10,6 +10,7 @@ struct AccountsView: View {
     let model: AppModel
     @State private var query = ""
     @State private var adding = false
+    @State private var path = NavigationPath()
     /// Back up from the stale banner (Cancel allowed).
     @State private var backingUp = false
     /// The first, required backup (D30): shown once the first account is in, until its [Done].
@@ -23,7 +24,7 @@ struct AccountsView: View {
     private var mainPeriod: Int { Countdown.mainPeriod(model.codes.values.map { Int($0.period) }) }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 if let notice = model.notice {
                     Section { noticeBanner(notice) }
@@ -49,7 +50,7 @@ struct AccountsView: View {
             .toolbar {
                 Menu {
                     Button("Lock now", systemImage: "lock") { model.lock() }
-                    Button("Settings", systemImage: "gearshape") {}
+                    Button("Settings", systemImage: "gearshape") { path.append(SettingsRoute.settings) }
                 } label: {
                     Label("More", systemImage: "ellipsis.circle")
                 }
@@ -69,6 +70,12 @@ struct AccountsView: View {
             .fullScreenCover(isPresented: $requiredBackup) { BackupView(model: model, required: true) { requiredBackup = false } }
             .onAppear(perform: checkRequiredBackup)
             .onChange(of: model.backupNeed) { checkRequiredBackup() }
+            .navigationDestination(for: SettingsRoute.self) { route in
+                switch route {
+                case .settings: SettingsView(model: model) { path = NavigationPath() }
+                case .licences: LicencesScreen()
+                }
+            }
             .navigationDestination(item: $editing) { account in
                 AccountView(model: model, account: account)
             }

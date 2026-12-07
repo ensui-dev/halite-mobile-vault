@@ -153,9 +153,11 @@ final class AppModelTests: XCTestCase {
         let m = model()
         await m.setup()
         m.addLink(Data(github.utf8))
+        XCTAssertNil(m.lastBackupAt)
         let file = try await m.backup(passphrase: Data("correct horse battery".utf8))
         m.backupDone()
         XCTAssertEqual(m.backupNeed, .none)
+        XCTAssertEqual(m.lastBackupAt, clock, "Settings shows the day")
         XCTAssertTrue(m.shouldOfferReminders(granted: false))
 
         // Restore onto a new phone.

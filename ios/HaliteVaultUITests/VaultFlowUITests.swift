@@ -108,6 +108,48 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Halite Vault is locked"].waitForExistence(timeout: 5))
         matchFace()
         XCTAssertTrue(app.staticTexts["GitHub"].waitForExistence(timeout: 30), "unlocked with Face ID, the account is back")
+
+        // Settings: the last backup's day, the fixed auto-lock, and the licences.
+        openSettings(app)
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Last backup: '")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["Locks after 1 minute away."].exists)
+        snapshot("2c-settings")
+        app.buttons["Licences"].tap()
+        XCTAssertTrue(app.staticTexts["Rust libraries"].waitForExistence(timeout: 10) || app.staticTexts["RUST LIBRARIES"].exists,
+                      "the core's crates, bundled at build time")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Phosphor'")).firstMatch.exists, "HaliteUI's icons")
+        snapshot("2d-licences")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Accounts"].waitForExistence(timeout: 5))
+    }
+
+    /// Opens Settings from the menu. Just after the system's unlock prompt the app is still
+    /// inactive for a moment, under the privacy cover, which takes the first tap: so try again.
+    /// A tap during the menu's own opening animation can be lost too.
+    private func openSettings(_ app: XCUIApplication) {
+        for _ in 0..<5 {
+            if !app.buttons["Settings"].exists { app.navigationBars["Accounts"].buttons["More"].tap() }
+            if app.buttons["Settings"].waitForExistence(timeout: 2) {
+                Thread.sleep(forTimeInterval: 0.5)
+                app.buttons["Settings"].tap()
+            }
+            if app.navigationBars["Settings"].waitForExistence(timeout: 3) { return }
+        }
+        XCTFail("Settings didn't open")
+    }
+
+    /// The backup file the first test saved, in the system picker.
+    private func pickBackup(_ app: XCUIApplication) {
+        app.buttons["Choose backup file"].tap()
+        let backupFile = app.cells.containing(NSPredicate(format: "label BEGINSWITH 'halite-backup-'")).firstMatch
+        if !backupFile.waitForExistence(timeout: 10) {
+            app.buttons["Browse"].firstMatch.tap()
+            if app.cells["On My iPhone"].waitForExistence(timeout: 5) { app.cells["On My iPhone"].tap() }
+        }
+        XCTAssertTrue(backupFile.waitForExistence(timeout: 10), "the saved backup is in Files")
+        backupFile.tap()
     }
 
     /// After the first test, scripts/ui-test.sh deletes the app; its backup stays in Files. A
@@ -119,15 +161,7 @@ final class VaultFlowUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 5), "a fresh install starts at Welcome")
         app.buttons["Restore from backup file"].tap()
-        app.buttons["Choose backup file"].tap()
-        let backupFile = app.cells.containing(NSPredicate(format: "label BEGINSWITH 'halite-backup-'")).firstMatch
-        if !backupFile.waitForExistence(timeout: 10) {
-            app.buttons["Browse"].firstMatch.tap()
-            if app.cells["On My iPhone"].waitForExistence(timeout: 5) { app.cells["On My iPhone"].tap() }
-        }
-        XCTAssertTrue(backupFile.waitForExistence(timeout: 10), "the saved backup is in Files")
-        snapshot("6-picker")
-        backupFile.tap()
+        pickBackup(app)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'halite-backup-' AND label CONTAINS ' · '")).firstMatch.waitForExistence(timeout: 5),
                       "the chosen file by name and date")
         let restorePass = app.secureTextFields["Passphrase"]
@@ -146,6 +180,30 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Restored 1 account."].waitForExistence(timeout: 30))
         XCTAssertTrue(app.staticTexts["GitHub"].exists, "restored")
         snapshot("8-restored")
+
+        // From Settings, the same backup merges: nothing is added twice (DM13).
+        openSettings(app)
+        app.buttons["Restore from backup file"].tap()
+        XCTAssertTrue(app.staticTexts["Choose a backup file, then enter its passphrase. Accounts already on this phone aren't added twice."].waitForExistence(timeout: 5))
+        pickBackup(app)
+        let mergePass = app.secureTextFields["Passphrase"]
+        mergePass.tap()
+        mergePass.typeText("correct horse")
+        app.buttons["Restore"].tap()
+        XCTAssertTrue(app.staticTexts["That account was already here."].waitForExistence(timeout: 30))
+        snapshot("9-merged")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5), "nothing added: back where it started")
+
+        // Delete all accounts and start over (DM14): typing "delete" turns the button on.
+        app.buttons["Delete all accounts and start over…"].tap()
+        XCTAssertTrue(app.alerts["Delete your account from this iPhone?"].waitForExistence(timeout: 5))
+        let delete = app.alerts.buttons["Delete all accounts"]
+        XCTAssertFalse(delete.isEnabled)
+        app.alerts.textFields.firstMatch.typeText("delete")
+        XCTAssertTrue(delete.isEnabled)
+        delete.tap()
+        XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 10), "back to Welcome")
     }
 
     private func snapshot(_ name: String) {
