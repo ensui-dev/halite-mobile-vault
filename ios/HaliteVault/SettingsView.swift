@@ -44,6 +44,8 @@ struct SettingsView: View {
     @State private var notifications: UNAuthorizationStatus = .notDetermined
     /// Halite Vault turned on under AutoFill & Passwords (nil until known).
     @State private var autoFill: Bool?
+    /// The system's prompt to turn AutoFill on is up (it can take a moment to appear).
+    @State private var askingAutoFill = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -97,11 +99,14 @@ struct SettingsView: View {
                             }
                             .accessibilityElement(children: .combine)
                             Button("Turn on AutoFill") {
+                                askingAutoFill = true
                                 Task {
                                     if await SystemAutoFillIdentities.requestTurnOn() { await checkAutoFill() }
+                                    askingAutoFill = false
                                 }
                             }
-                            .buttonStyle(.halite(.secondary))
+                            .buttonStyle(.halite(.quiet))
+                            .disabled(askingAutoFill)
                         }
                     }
                 } header: {

@@ -14,13 +14,36 @@ import VaultModel
 /// a change: then that unlock asks for the passcode rather than a face or finger, and Accounts
 /// warns once.
 ///
+/// iOS hashes the enrolled faces differently for the app and for its AutoFill extension, so each
+/// keeps its own record (`Process`): compared with the other's, every unlock would look like a
+/// change.
+///
 /// The simulator has no Secure Enclave, so there the key is a software key in the keychain;
 /// only for development.
 final class SecureEnclaveKeyGuard: KeyGuard, @unchecked Sendable {
+    enum Process {
+        /// Records the state when the key is made: no record later means Face ID or Touch ID was
+        /// set up since, a change (DM29).
+        case app
+        /// Has no record until its first unlock, which asks for the passcode (it can't tell a
+        /// change from a first use) and records the state, without a warning.
+        case autoFill
+
+        var biometryStateAccount: String {
+            switch self {
+            case .app: "sh.halite.vault.key.biometry-state"
+            case .autoFill: "sh.halite.vault.key.biometry-state.autofill"
+            }
+        }
+    }
+
     private let tag = Data("sh.halite.vault.key".utf8)
-    /// The keychain item holding the biometry state the key was made under: this device only,
-    /// like the key, so no device backup or restore carries it.
-    private let biometryStateAccount = "sh.halite.vault.key.biometry-state"
+    private let process: Process
+    /// The keychain item holding the biometry state this process last unlocked under: this device
+    /// only, like the key, so no device backup or restore carries it.
+    private var biometryStateAccount: String { process.biometryStateAccount }
+
+    init(_ process: Process = .app) { self.process = process }
     private let algorithm = SecKeyAlgorithm.eciesEncryptionCofactorX963SHA256AESGCM
 
     func availability() -> Availability {
@@ -71,7 +94,10 @@ final class SecureEnclaveKeyGuard: KeyGuard, @unchecked Sendable {
             kSecClass as String: kSecClassKey,
             kSecAttrApplicationTag as String: tag,
         ] as CFDictionary)
-        SecItemDelete(biometryStateQuery() as CFDictionary)
+        // Both processes' records go with the key: a new key starts from fresh ones.
+        for p in [Process.app, .autoFill] {
+            SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: p.biometryStateAccount] as CFDictionary)
+        }
     }
 
     func wrap(_ dataKey: Data) throws -> Data {
@@ -86,12 +112,14 @@ final class SecureEnclaveKeyGuard: KeyGuard, @unchecked Sendable {
     func unwrap(_ wrapped: Data, reason: String) throws -> Unwrapped {
         guard keyExists() else { throw KeyGuardError.noKey }
         let current = Self.biometryState()
-        let changed = biometryChanged(recorded: loadBiometryState(), current: current)
+        let recorded = loadBiometryState()
+        let firstUse = process == .autoFill && recorded == nil && current != nil
+        let changed = !firstUse && biometryChanged(recorded: recorded, current: current)
         // Ask first, with the system prompt, then hand the authenticated context to the key: the
         // Enclave accepts it without asking again. Asking explicitly also makes the simulator's
-        // software key prompt. After a change, the passcode only (DM29).
+        // software key prompt. After a change (or the extension's first use), the passcode only.
         let context = LAContext()
-        if changed {
+        if changed || firstUse {
             try Self.authenticateWithPasscode(context, reason: reason)
         } else {
             try Self.authenticate(context, reason: reason)
@@ -102,7 +130,7 @@ final class SecureEnclaveKeyGuard: KeyGuard, @unchecked Sendable {
             throw Self.map(cfError!.takeRetainedValue() as Error)
         }
         // The new faces or fingers are the reference from now on, so the warning shows once.
-        if changed { try? saveBiometryState(current) }
+        if changed || firstUse { try? saveBiometryState(current) }
         return Unwrapped(dataKey: data as Data, biometryChanged: changed)
     }
 

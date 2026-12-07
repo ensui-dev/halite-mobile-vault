@@ -111,15 +111,41 @@ final class AppModelTests: XCTestCase {
         await m.unlock()
         XCTAssertEqual(m.phase, .unlocked)
         XCTAssertTrue(m.biometryWarning)
+        m.biometryWarningShown()
         m.dismissBiometryWarning()
         XCTAssertFalse(m.biometryWarning)
         await m.unlock()
         XCTAssertTrue(m.biometryWarning)
+        m.biometryWarningShown()
         m.lock()
         XCTAssertFalse(m.biometryWarning)
         keys.biometryChanged = false
         await m.unlock()
-        XCTAssertFalse(m.biometryWarning)
+        XCTAssertFalse(m.biometryWarning, "shown once: not again")
+    }
+
+    func testAChangeNoticedWhereTheBannerCantShowWaitsForTheApp() async {
+        await model().setup()
+        let shared = MemoryFlags()
+        // The AutoFill extension unlocks after a face change; it has no banner.
+        let ext = AppModel(store: CoreStore(dir: dir), guard: keys, flags: shared)
+        keys.biometryChanged = true
+        await ext.unlock()
+        ext.lock()
+        keys.biometryChanged = false   // recorded by the extension's unlock
+        XCTAssertTrue(shared.biometryWarningPending)
+
+        let app = AppModel(store: CoreStore(dir: dir), guard: keys, flags: shared)
+        await app.unlock()
+        XCTAssertTrue(app.biometryWarning, "the app shows it, with no second passcode")
+        // Locked before Accounts showed it: still pending.
+        app.lock()
+        await app.unlock()
+        XCTAssertTrue(app.biometryWarning)
+        app.biometryWarningShown()
+        app.lock()
+        await app.unlock()
+        XCTAssertFalse(app.biometryWarning, "once, and no duplicate")
     }
 
     func testNoPasscodeMeansNoSetup() async {
