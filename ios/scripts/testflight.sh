@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Archives Halite Vault from a clean tree of main and, with --upload, sends it to TestFlight.
 #
-#   HALITE_MAC=<ssh host> ios/scripts/testflight.sh [--upload] [--ref <git ref>]
+#   HALITE_MAC=<ssh host> ios/scripts/testflight.sh [--upload | --export] [--ref <git ref>]
 #
 # Runs where the git checkout is: it checks the ref is origin/main (or the --ref given), ships
 # exactly that tree (git archive: no local changes, nothing ignored) to a fresh folder on the
@@ -9,16 +9,21 @@
 #   1. fetch the pinned core (fetch-core.sh checks its digests);
 #   2. archive the Release build (signed for development, as Xcode does for archives);
 #   3. check the archive's version and build match VERSION, and its core matches CORE_VERSION;
-#   4. without --upload, stop: the archive stays on the Mac for a look;
+#   4. without --upload or --export, stop: the archive stays on the Mac for a look;
 #   5. with --upload, refuse a build number already uploaded (the Mac keeps a list), then export
 #      for App Store Connect and upload in one step (xcodebuild -exportArchive, destination
-#      upload). Signing stays automatic: Xcode signs with the Apple Distribution identity in the
-#      halite-signing keychain (setup-distribution-certificate.sh) and makes the App Store
-#      profiles for the app and its AutoFill extension with the App Store Connect API key.
+#      upload); with --export, the same export kept on the Mac (destination export), as a check
+#      before a first upload: it says who signed the app and the extension, with which profiles.
+#      The export signs by hand: the Apple Distribution identity in the halite-signing keychain
+#      (setup-distribution-certificate.sh) and the App Store profiles named in testflight.env,
+#      installed on the Mac (the API key isn't Admin, so Xcode can't make them or sign in the
+#      cloud).
 # The signing keychain is unlocked for the archive and export, and locked again on exit.
 #
 # On the Mac, ~/.halite-signing/testflight.env (never committed) gives:
 #   HALITE_TEAM=<team ID>  ASC_KEY_ID=<key ID>  ASC_ISSUER=<issuer ID>
+#   HALITE_PROFILE_APP=<App Store profile name for sh.halite.vault>
+#   HALITE_PROFILE_AUTOFILL=<App Store profile name for sh.halite.vault.autofill>
 # and the key itself sits at ~/.appstoreconnect/private_keys/AuthKey_<key ID>.p8.
 set -euo pipefail
 
@@ -98,12 +103,16 @@ PY
   [ "$EXT" = "$WANT_VERSION ($WANT_BUILD)" ] || { echo "testflight: the AutoFill extension is $EXT" >&2; exit 4; }
   echo "testflight: archived Halite Vault $WANT in $PWD/$ARCHIVE"
 
-  [ "$UPLOAD" = yes ] || { echo "testflight: not uploaded (no --upload)"; exit 0; }
+  if [ "$UPLOAD" = no ]; then echo "testflight: not uploaded (no --upload)"; exit 0; fi
   if ! security find-identity -v -p codesigning "$KC" | grep -q '"Apple Distribution:'; then
     echo "testflight: no valid Apple Distribution identity in halite-signing; run ~/halite/bin/setup-distribution-certificate.sh" >&2
     exit 6
   fi
 
+  : "${HALITE_PROFILE_APP:?testflight.env needs HALITE_PROFILE_APP}" \
+    "${HALITE_PROFILE_AUTOFILL:?testflight.env needs HALITE_PROFILE_AUTOFILL}"
+  DESTINATION=upload
+  [ "$UPLOAD" = export ] && DESTINATION=export
   OPTIONS=build/ExportOptions.plist
   cat > "$OPTIONS" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -111,8 +120,14 @@ PY
 <plist version="1.0">
 <dict>
   <key>method</key><string>app-store-connect</string>
-  <key>destination</key><string>upload</string>
-  <key>signingStyle</key><string>automatic</string>
+  <key>destination</key><string>$DESTINATION</string>
+  <key>signingStyle</key><string>manual</string>
+  <key>signingCertificate</key><string>Apple Distribution</string>
+  <key>provisioningProfiles</key>
+  <dict>
+    <key>sh.halite.vault</key><string>$HALITE_PROFILE_APP</string>
+    <key>sh.halite.vault.autofill</key><string>$HALITE_PROFILE_AUTOFILL</string>
+  </dict>
   <key>teamID</key><string>$HALITE_TEAM</string>
   <key>manageAppVersionAndBuildNumber</key><false/>
   <key>uploadSymbols</key><true/>
@@ -122,6 +137,22 @@ PY
 PLIST
   xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$OPTIONS" \
     -exportPath build/export "${AUTH[@]}"
+  if [ "$UPLOAD" = export ]; then
+    # Who signed what, from the exported .ipa (nothing secret: names and profile names).
+    X=$(mktemp -d)
+    unzip -q build/export/*.ipa -d "$X"
+    for b in "$X/Payload/HaliteVault.app" "$X/Payload/HaliteVault.app/PlugIns/HaliteVaultAutoFill.appex"; do
+      codesign --verify --strict "$b"
+      SIGNER=$(codesign -dvv "$b" 2>&1 | sed -nE 's/^Authority=(Apple Distribution|Apple Development).*/\1/p' | head -1)
+      security cms -D -i "$b/embedded.mobileprovision" > "$X/profile.plist"
+      PROFILE=$(/usr/libexec/PlistBuddy -c 'Print :Name' "$X/profile.plist")
+      echo "testflight: ${b##*/} signed by $SIGNER, profile \"$PROFILE\""
+      [ "$SIGNER" = "Apple Distribution" ] || { rm -rf "$X"; echo "testflight: ${b##*/} isn't signed for distribution" >&2; exit 6; }
+    done
+    rm -rf "$X"
+    echo "testflight: exported Halite Vault $WANT to $(pwd)/build/export (not uploaded)"
+    exit 0
+  fi
   echo "$WANT_VERSION ($WANT_BUILD)" >> "$UPLOADED"
   echo "testflight: uploaded Halite Vault $WANT; it shows in TestFlight once Apple has processed it"
   exit 0
@@ -133,8 +164,9 @@ REF=origin/main
 while [ $# -gt 0 ]; do
   case "$1" in
     --upload) UPLOAD=yes ;;
+    --export) UPLOAD=export ;;
     --ref) REF=$2; shift ;;
-    *) echo "usage: HALITE_MAC=<host> $0 [--upload] [--ref <git ref>]" >&2; exit 64 ;;
+    *) echo "usage: HALITE_MAC=<host> $0 [--upload | --export] [--ref <git ref>]" >&2; exit 64 ;;
   esac
   shift
 done
