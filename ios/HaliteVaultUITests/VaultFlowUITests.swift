@@ -10,8 +10,9 @@ final class VaultFlowUITests: XCTestCase {
     /// Asks scripts/ui-test.sh to match the face at the system prompt.
     func matchFace() { UIPasteboard.general.string = Self.matchFace }
 
-    /// A fresh install: set up, add an account by its setup key, see it, lock, unlock with Face ID.
-    func testSetUpAddAnAccountLockAndUnlock() {
+    /// A fresh install: set up, add an account by its setup key, save the required first backup,
+    /// see the account, lock, unlock with Face ID.
+    func testSetUpAddAnAccountBackUpLockAndUnlock() {
         let app = XCUIApplication()
         app.launch()
 
@@ -31,6 +32,43 @@ final class VaultFlowUITests: XCTestCase {
         app.textFields["Setup key"].tap()
         app.textFields["Setup key"].typeText("jbsw y3dp ehpk 3pxp")
         app.navigationBars["Enter a setup key"].buttons["Add"].tap()
+
+        // The first account: the required backup follows, with no Cancel (vault.md §6).
+        XCTAssertTrue(app.navigationBars["Back up your accounts"].waitForExistence(timeout: 10), "the first backup is required")
+        XCTAssertFalse(app.buttons["Cancel"].exists)
+        XCTAssertTrue(app.buttons["Delete GitHub instead"].exists, "DM12's way out")
+        snapshot("3-backup")
+        let pass = app.secureTextFields["Passphrase"]
+        pass.tap()
+        pass.typeText("correct")
+        XCTAssertTrue(app.staticTexts["7 of 12 characters"].exists, "the live count")
+        pass.typeText(" horse")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'of 12 characters'")).firstMatch.exists, "13 characters: long enough")
+        let again = app.secureTextFields["Passphrase again"]
+        again.tap()
+        again.typeText("correct horsf")
+        XCTAssertTrue(app.staticTexts["The two passphrases don't match."].waitForExistence(timeout: 2))
+        again.tap()
+        again.typeText(XCUIKeyboardKey.delete.rawValue)
+        again.typeText("e")
+        XCTAssertFalse(app.staticTexts["The two passphrases don't match."].exists)
+        let save = app.buttons["Save to a file"]
+        XCTAssertFalse(save.isEnabled, "off until the passphrase is acknowledged")
+        app.switches["I've saved it"].firstMatch.tap()
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        // The system's save panel (encrypting first takes a few seconds).
+        let panelSave = app.buttons["Save"].firstMatch
+        XCTAssertTrue(panelSave.waitForExistence(timeout: 30), "the save panel opens")
+        snapshot("4-save-panel")
+        panelSave.tap()
+        // A backup from an earlier run of the test has today's name too.
+        let replace = app.buttons["Replace"].firstMatch
+        if replace.waitForExistence(timeout: 3) { replace.tap() }
+        XCTAssertTrue(app.staticTexts["Backup saved"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'halite-backup-' AND label ENDSWITH '.halb, 1 account.'")).firstMatch.exists)
+        snapshot("5-saved")
+        app.buttons["Done"].tap()
 
         let row = app.staticTexts["GitHub"]
         XCTAssertTrue(row.waitForExistence(timeout: 5), "the new account is listed")

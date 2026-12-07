@@ -29,6 +29,8 @@ public final class AppModel {
     public private(set) var next: [UInt64: CodeInfo] = [:]
     public private(set) var query = ""
     public private(set) var backupNeed: BackupNeed = .none
+    /// Accounts not in the last backup (for the stale banner's sentence).
+    public private(set) var notBackedUp = 0
     /// Accounts in the vault (the list may be filtered by the search).
     public private(set) var accountCount = 0
     /// The last lock was the 1-minute auto-lock (the lock screen says so).
@@ -74,6 +76,7 @@ public final class AppModel {
             var r = reminders.load()
             let notBackedUp = all.filter { !r.backedUp.contains($0.id) }.count
             let changed = need != .none
+            self.notBackedUp = notBackedUp
             if r.changed != changed || r.notBackedUp != notBackedUp {
                 r.changed = changed
                 r.notBackedUp = notBackedUp
@@ -177,6 +180,7 @@ public final class AppModel {
         highlighted = []
         accountCount = 0
         backupNeed = .none
+        notBackedUp = 0
         status = nil
         busy = false
         lockedAfterAway = afterAway
