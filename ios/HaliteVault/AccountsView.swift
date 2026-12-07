@@ -148,6 +148,8 @@ struct AccountsList: View {
             Button("OK", role: .cancel) {}
         }
         .sensoryFeedback(.selection, trigger: copied)
+        // Leaving the screen hides a shown code (vault.md §3).
+        .onDisappear { reveal.hide() }
     }
 
     /// A one-off sentence ("Restored 3 accounts."): announced, then gone after a few seconds.
@@ -219,8 +221,11 @@ struct AccountsList: View {
         // The list redraws every second with the codes, so a shown code hides again on time.
         let hidden = hideCodes && !reveal.isShown(account.id, at: Date())
         let canShow = hidden && !captured
+        let canHide = hideCodes && !hidden
         return AccountRow(account: account, code: code, next: next, mainPeriod: mainPeriod, copied: copied == account.id,
-                          hidden: hidden, onShow: canShow ? { reveal.show(account.id, at: Date()) } : nil)
+                          hidden: hidden, reveal: hideCodes && !captured ? { show in
+                              if show { reveal.show(account.id, at: Date()) } else { reveal.hide() }
+                          } : nil)
             .contentShape(Rectangle())
             .onTapGesture { copy(account) }
             .contextMenu {
@@ -241,6 +246,9 @@ struct AccountsList: View {
             .accessibilityActions {
                 if canShow {
                     Button("Show code") { reveal.show(account.id, at: Date()) }
+                }
+                if canHide {
+                    Button("Hide code") { reveal.hide() }
                 }
             }
             .accessibilityAction(named: "Edit") { editing = account }
@@ -303,6 +311,26 @@ struct CountdownHeader: View {
     }
 }
 
+/// Hide codes' button (vault.md §3, §5): `eye`, "Show code for GitHub" (10 s); while shown,
+/// `eye-slash`, "Hide code for GitHub", which hides it early.
+struct RevealButton: View {
+    let title: String
+    let shown: Bool
+    var size: CGFloat = 22
+    let reveal: (Bool) -> Void
+    @Environment(\.haliteColors) private var colors
+
+    var body: some View {
+        Button { reveal(!shown) } label: {
+            HaliteIconView(shown ? .eyeSlash : .eye, size: size).foregroundStyle(colors.actionPrimary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(shown ? "Hide code for \(title)" : "Show code for \(title)")
+    }
+}
+
 /// A row: letter tile, service and account, the code (and the next one in its last 5 s).
 struct AccountRow: View {
     let account: AccountInfo
@@ -312,8 +340,9 @@ struct AccountRow: View {
     let copied: Bool
     /// Hide codes is on and this code isn't being shown.
     let hidden: Bool
-    /// [Show] for 10 s; nil when the code can't be shown (not hidden, or the screen is recorded).
-    let onShow: (() -> Void)?
+    /// Hide codes' [Show] (true, for 10 s) and [Hide] (false, early); nil when Hide codes is off
+    /// or the screen is recorded.
+    let reveal: ((Bool) -> Void)?
     @Environment(\.haliteColors) private var colors
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The screen is recorded or mirrored: codes don't show (pattern 10).
@@ -357,14 +386,8 @@ struct AccountRow: View {
                     Text(code.map { masked ? Masked.code($0.display) : $0.display } ?? "")
                         .font(HaliteType.codeRow)
                         .foregroundStyle(colors.textDefault)
-                    if let onShow {
-                        Button(action: onShow) {
-                            HaliteIconView(.eye, size: 22).foregroundStyle(colors.actionPrimary)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Show code")
+                    if let reveal {
+                        RevealButton(title: account.title, shown: !hidden, size: 22, reveal: reveal)
                     }
                 }
                 if let next, !masked {

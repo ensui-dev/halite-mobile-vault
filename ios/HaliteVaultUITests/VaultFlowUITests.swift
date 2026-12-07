@@ -110,7 +110,21 @@ final class VaultFlowUITests: XCTestCase {
         app.staticTexts["GitHub"].press(forDuration: 1.5)
         app.buttons["Edit"].tap()
         XCTAssertTrue(app.buttons["Delete GitHub…"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        // [Copy code] says "Copied" for 2 s (pattern 11).
+        app.buttons["Copy code"].tap()
+        XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Copy code"].waitForExistence(timeout: 4), "back after 2 s")
+        // Account is required: the core's sentence; then pattern 12's guard on leaving.
+        let accountField = app.textFields["Account"]
+        accountField.tap()
+        accountField.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20))
+        app.navigationBars.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["The account name can't be empty."].waitForExistence(timeout: 3))
+        app.navigationBars.buttons["Cancel"].tap()
+        let leave = app.alerts["Leave without saving?"]
+        XCTAssertTrue(leave.waitForExistence(timeout: 3))
+        XCTAssertTrue(leave.staticTexts["Your changes to GitHub are lost."].exists)
+        leave.buttons["Leave"].tap()
 
         // Swipe reveals Edit only, never a delete (vault.md §3).
         XCTAssertTrue(app.staticTexts["GitHub"].waitForExistence(timeout: 5))
@@ -155,9 +169,10 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertTrue(codeRow.label.hasSuffix("code hidden"), codeRow.label)
         XCTAssertTrue(app.staticTexts["••• •••"].exists)
         snapshot("2e-hidden")
-        app.buttons["Show code"].firstMatch.tap()
+        app.buttons["Show code for GitHub"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]{3} [0-9]{3}'")).firstMatch.waitForExistence(timeout: 2), "shown")
-        XCTAssertFalse(app.buttons["Show code"].exists)
+        XCTAssertFalse(app.buttons["Show code for GitHub"].exists)
+        XCTAssertTrue(app.buttons["Hide code for GitHub"].exists, "eye-slash hides it early")
         XCTAssertTrue(app.staticTexts["••• •••"].waitForExistence(timeout: 12), "hidden again after 10 s")
     }
 

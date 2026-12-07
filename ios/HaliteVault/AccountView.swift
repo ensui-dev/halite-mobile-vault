@@ -16,6 +16,8 @@ struct AccountView: View {
     @State private var error: String?
     @State private var confirmingDelete = false
     @State private var confirmingLeave = false
+    /// [Copy code] says "Copied" for 2 s (pattern 11).
+    @State private var copied = false
     /// The screen is recorded or mirrored: the code doesn't show (pattern 10).
     @Environment(\.isSceneCaptured) private var captured
     /// Settings → Hide codes: shown for 10 s on request, as in the list.
@@ -41,19 +43,32 @@ struct AccountView: View {
                             Text(masked ? Masked.code(code.display) : code.display)
                                 .font(HaliteType.codeDisplay)
                                 .accessibilityLabel(masked ? "Code hidden" : code.digits.map(String.init).joined(separator: " "))
-                            if masked && !captured {
-                                Button { reveal.show(account.id, at: Date()) } label: {
-                                    HaliteIconView(.eye, size: 24).foregroundStyle(colors.actionPrimary)
-                                        .frame(width: 44, height: 44)
+                            if hideCodes && !captured {
+                                RevealButton(title: account.title, shown: !masked, size: 24) { show in
+                                    if show { reveal.show(account.id, at: Date()) } else { reveal.hide() }
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Show code")
                             }
                         }
-                        Button("Copy code") {
+                        Button {
                             UIPasteboard.general.setItems(
                                 [[UTType.utf8PlainText.identifier: code.digits]],
                                 options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(TimeInterval(code.secondsLeft))])
+                            copied = true
+                            var said = AttributedString("Copied")
+                            said.accessibilitySpeechAnnouncementPriority = .low
+                            AccessibilityNotification.Announcement(said).post()
+                        } label: {
+                            if copied {
+                                Label { Text("Copied") } icon: { HaliteIconView(.checkCircle, size: 20) }
+                            } else {
+                                Text("Copy code")
+                            }
+                        }
+                        .sensoryFeedback(.selection, trigger: copied) { _, now in now }
+                        .task(id: copied) {
+                            guard copied else { return }
+                            try? await Task.sleep(for: .seconds(2))
+                            copied = false
                         }
                     }
                 }
@@ -63,6 +78,7 @@ struct AccountView: View {
                 TextField("Account", text: $name)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .onChange(of: name) { error = nil }
                 if let error {
                     Text(error).font(HaliteType.detail).foregroundStyle(colors.danger)
                 }
@@ -84,9 +100,12 @@ struct AccountView: View {
                 Button("Save") { save() }.disabled(!changed)
             }
         }
-        .confirmationDialog("Discard your changes?", isPresented: $confirmingLeave, titleVisibility: .visible) {
-            Button("Discard changes", role: .destructive) { dismiss() }
+        // Pattern 12's guard.
+        .alert("Leave without saving?", isPresented: $confirmingLeave) {
+            Button("Leave", role: .destructive) { dismiss() }
             Button("Keep editing", role: .cancel) {}
+        } message: {
+            Text("Your changes to \(account.title) are lost.")
         }
         .deleteAccountAlert(account, isPresented: $confirmingDelete, model: model) { e in
             if let e { error = e } else { dismiss() }
