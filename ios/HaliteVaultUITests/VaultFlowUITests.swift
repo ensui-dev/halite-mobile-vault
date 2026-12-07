@@ -83,6 +83,16 @@ final class VaultFlowUITests: XCTestCase {
         snapshot("5-saved")
         app.buttons["Done"].tap()
 
+        // vault.md §9: the reminder offer once, then the system's prompt only on [Turn on reminders].
+        let offer = app.alerts["Get a reminder when accounts aren't in your backup?"]
+        XCTAssertTrue(offer.waitForExistence(timeout: 5), "offered right after the first backup")
+        XCTAssertTrue(offer.staticTexts["Halite Vault reminds you at most once a month."].exists)
+        snapshot("5b-reminder-offer")
+        offer.buttons["Turn on reminders"].tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 5), "the system's notification prompt")
+        allow.tap()
+
         let row = app.staticTexts["GitHub"]
         XCTAssertTrue(row.waitForExistence(timeout: 5), "the new account is listed")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Codes change in'")).firstMatch.exists)
@@ -122,7 +132,9 @@ final class VaultFlowUITests: XCTestCase {
         openSettings(app)
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Last backup: '")).firstMatch.exists)
-        XCTAssertTrue(app.staticTexts["Locks after 1 minute away."].exists)
+        XCTAssertTrue(app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Backup reminders'")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Notifications are off for Halite Vault."].exists, "allowed")
+        XCTAssertTrue(reach(app.staticTexts["Locks after 1 minute away."], in: app).exists)
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Before you remove it, check that your backup file is up to date'")).firstMatch.exists,
                       "DM29: the persistent passcode note")
         snapshot("2c-settings")

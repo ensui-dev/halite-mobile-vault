@@ -1,5 +1,6 @@
 import HaliteUI
 import SwiftUI
+import UserNotifications
 import VaultModel
 
 /// Settings → Appearance (vault.md §8; D3: the system's by default). Kept on this phone.
@@ -38,6 +39,9 @@ struct SettingsView: View {
     /// [Back up now] on the check's result: Back up opens once the check's sheet has gone.
     @State private var backUpAfterCheck = false
     @State private var deletingAll = false
+    @State private var reminders = true
+    @State private var notifications: UNAuthorizationStatus = .notDetermined
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         Form {
@@ -58,6 +62,24 @@ struct SettingsView: View {
                     }
                 }
                 .tint(colors.actionPrimary)
+                Toggle(isOn: $reminders) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Backup reminders")
+                        Text("At most once a month, when changes aren't in your backup.")
+                            .font(HaliteType.detail).foregroundStyle(colors.textMuted)
+                    }
+                }
+                .tint(colors.actionPrimary)
+                if reminders && notifications == .denied {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Notifications are off for Halite Vault.")
+                            .font(HaliteType.detail).foregroundStyle(colors.textMuted)
+                        Button("Open settings") {
+                            if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                        }
+                        .buttonStyle(.halite(.quiet))
+                    }
+                }
             }
             Section {
                 row("Back up now", detail: model.lastBackupAt.map { "Last backup: \(Backup.dayLine($0))" } ?? "No backup yet") {
@@ -87,6 +109,25 @@ struct SettingsView: View {
             Section {
                 Button("Delete all accounts and start over…") { deletingAll = true }
                     .foregroundStyle(colors.danger)
+            }
+        }
+        .task {
+            reminders = model.remindersEnabled
+            notifications = await ReminderNotifications.status()
+        }
+        // Back from the system's settings, notifications may have been allowed.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task { notifications = await ReminderNotifications.status() }
+        }
+        .onChange(of: reminders) { _, on in
+            model.remindersEnabled = on
+            // Turned on before ever being asked: the system's prompt, now that it's wanted.
+            if on && notifications == .notDetermined {
+                Task {
+                    _ = await ReminderNotifications.request()
+                    model.remindersOffered()
+                    notifications = await ReminderNotifications.status()
+                }
             }
         }
         .navigationTitle("Settings")

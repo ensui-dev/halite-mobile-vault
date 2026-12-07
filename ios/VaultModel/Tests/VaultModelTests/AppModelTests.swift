@@ -324,6 +324,40 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(Merged(added: 2, alreadyHere: 1).sentence, "Added 2 accounts. 1 was already here.")
     }
 
+    func testTheReminderIsPlannedAMonthOnWithTheChangesSentence() async throws {
+        let store = MemoryReminderStore()
+        let m = AppModel(store: CoreStore(dir: dir), guard: keys, reminders: store, now: { [unowned self] in clock })
+        await m.setup()
+        m.addLink(Data(github.utf8))
+        XCTAssertNil(m.reminderPlan, "no reminder before a first backup")
+        _ = try await m.backup(passphrase: Data("correct horse battery".utf8))
+        m.backupDone()
+        XCTAssertNil(m.reminderPlan, "nothing to back up")
+
+        m.addLink(Data(bank.utf8))
+        let month: TimeInterval = 30 * 86400
+        XCTAssertEqual(m.reminderPlan, ReminderPlan(date: clock + month, body: "1 account isn't in your backup yet."))
+        clock += 3600
+        m.tick()
+        XCTAssertEqual(m.reminderPlan?.date, clock - 3600 + month, "the time passing doesn't move it")
+
+        m.reminderShown(at: clock + month)
+        XCTAssertEqual(m.reminderPlan?.date, clock + 2 * month, "a month after the last reminder")
+
+        m.remindersEnabled = false
+        XCTAssertNil(m.reminderPlan)
+        m.remindersEnabled = true
+        XCTAssertNotNil(m.reminderPlan)
+
+        m.lock()
+        XCTAssertNotNil(AppModel(store: CoreStore(dir: dir), guard: keys, reminders: store).reminderPlan, "known while locked")
+
+        await m.startOver()
+        XCTAssertNil(m.reminderPlan, "start over: nothing to remind about")
+        XCTAssertNil(m.lastBackupAt)
+        XCTAssertTrue(store.load().enabled)
+    }
+
     func testReminderIsDueMonthlyOnlyForChanges() {
         var r = ReminderState()
         let t = Date(timeIntervalSince1970: 0)

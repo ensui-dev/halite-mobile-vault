@@ -53,6 +53,11 @@ struct RootView: View {
         // the cover, never the codes or a shown passphrase. The Locked screen has nothing to
         // hide and stays visible behind the system's unlock prompt (which makes the app inactive).
         .overlay { if scenePhase != .active && model.phase != .locked { PrivacyCover() } }
+        // The backup reminder follows the model's plan (DM9).
+        .task(id: model.reminderPlan) { await ReminderNotifications.schedule(model.reminderPlan) }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await ReminderNotifications.collectShown(into: model) }
+        }
     }
 }
 
