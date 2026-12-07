@@ -50,10 +50,13 @@ let fontSize = 88 * k, lineHeight = 104 * k
 let captionWidth = 1120 * k, captionTop = 160 * k
 
 let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
-func context(gray: Bool = false) -> CGContext {
+/// gray: the clip mask; opaque: RGB with no alpha channel, for the file written (App Store Connect
+/// takes no alpha in screenshots); otherwise RGBA, for the display mask and the composition.
+func context(gray: Bool = false, opaque: Bool = false) -> CGContext {
     CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
               space: gray ? CGColorSpaceCreateDeviceGray() : srgb,
-              bitmapInfo: gray ? CGImageAlphaInfo.none.rawValue : CGImageAlphaInfo.premultipliedLast.rawValue)!
+              bitmapInfo: gray ? CGImageAlphaInfo.none.rawValue
+                : opaque ? CGImageAlphaInfo.noneSkipLast.rawValue : CGImageAlphaInfo.premultipliedLast.rawValue)!
 }
 
 // The clip: the display's shape (opaque where the screen shows) for the top half, square below.
@@ -138,6 +141,11 @@ CTFrameDraw(frame, canvas)
 guard let out = CGImageDestinationCreateWithURL(URL(fileURLWithPath: outPath) as CFURL, "public.png" as CFString, 1, nil) else {
     fail("can't write \(outPath)")
 }
-CGImageDestinationAddImage(out, canvas.makeImage()!, nil)
+// Composed with alpha as before, then copied 1:1 into RGB with no alpha channel: every pixel is
+// opaque, so the copy is exact (composing straight into RGB rounds some edges differently).
+let flat = context(opaque: true)
+flat.interpolationQuality = .none
+flat.draw(canvas.makeImage()!, in: CGRect(x: 0, y: 0, width: width, height: height))
+CGImageDestinationAddImage(out, flat.makeImage()!, nil)
 guard CGImageDestinationFinalize(out) else { fail("can't write \(outPath)") }
 print("\(outPath): \(width) × \(height), caption on \(lines) line\(lines == 1 ? "" : "s")")
