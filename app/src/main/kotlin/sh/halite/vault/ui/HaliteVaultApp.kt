@@ -108,6 +108,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import sh.halite.vault.VaultHost
 import sh.halite.ui.Halite
 import sh.halite.ui.HaliteApp
+import sh.halite.vault.CameraAccess
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.material3.TopAppBarDefaults
@@ -1165,9 +1166,6 @@ private fun SetupKeyScreen(vm: VaultHost, onBack: () -> Unit, onDone: () -> Unit
     }
 }
 
-/** Whether the scanner may use the camera: asking now, refused but askable again, or refused for good. */
-private enum class CameraAccess { GRANTED, ASKING, CAN_ASK, BLOCKED }
-
 /**
  * Scan a QR code (vault.md §4). Asks for the camera when opened; refused, a full-screen state
  * in its place with one way on: [Allow camera] while the system can still ask, [Open settings]
@@ -1178,14 +1176,20 @@ private fun ScanScreen(vm: VaultHost, onBack: () -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
     fun granted() = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
         PackageManager.PERMISSION_GRANTED
+    val prefs = LocalAppPrefs.current
     var access by remember { mutableStateOf(if (granted()) CameraAccess.GRANTED else CameraAccess.ASKING) }
+    // The request came from [Allow camera] (not the ask on opening).
+    var byButton by remember { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
-        val activity = context.findActivity()
-        access = when {
-            ok -> CameraAccess.GRANTED
-            activity != null && androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(activity, android.Manifest.permission.CAMERA) ->
-                CameraAccess.CAN_ASK
-            else -> CameraAccess.BLOCKED
+        if (ok) {
+            prefs.cameraRefused = false
+            access = CameraAccess.GRANTED
+        } else {
+            val activity = context.findActivity()
+            val rationale = activity != null &&
+                androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(activity, android.Manifest.permission.CAMERA)
+            access = CameraAccess.afterRefusal(rationale, refusedBefore = prefs.cameraRefused, askedByButton = byButton)
+            if (rationale) prefs.cameraRefused = true
         }
     }
     LaunchedEffect(Unit) { if (access == CameraAccess.ASKING) ask.launch(android.Manifest.permission.CAMERA) }
@@ -1199,7 +1203,10 @@ private fun ScanScreen(vm: VaultHost, onBack: () -> Unit, onDone: () -> Unit) {
         CameraAccess.GRANTED, CameraAccess.ASKING -> CameraScanner(vm, camera = access == CameraAccess.GRANTED, onBack = onBack, onDone = onDone)
         CameraAccess.CAN_ASK, CameraAccess.BLOCKED -> NoCameraScreen(
             canAsk = access == CameraAccess.CAN_ASK,
-            onAllow = { ask.launch(android.Manifest.permission.CAMERA) },
+            onAllow = {
+                byButton = true
+                ask.launch(android.Manifest.permission.CAMERA)
+            },
             onBack = onBack,
         )
     }
