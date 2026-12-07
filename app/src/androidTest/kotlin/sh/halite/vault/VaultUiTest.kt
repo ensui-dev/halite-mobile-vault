@@ -332,6 +332,14 @@ class VaultUiTest {
         // Pattern 12: the key form and the scanner go back to Add, not to Accounts.
         compose.onNodeWithText("Enter a setup key").performClick()
         waitFor("Spaces don't matter.")
+        // A key error takes the hint's place under the field (pattern 4).
+        compose.onNodeWithText("Account").performTextInput("me@example.org")
+        compose.onNodeWithText("Setup key").performTextInput("0189")
+        addButton().performClick()
+        waitFor("That setup key has characters that can't be in one. Check it and try again.")
+        assertEquals(0, compose.onAllNodesWithText("Spaces don't matter.").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Setup key").performTextInput("a")
+        waitFor("Spaces don't matter.")
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         waitFor("Paste a setup link")
         val camera = compose.activity.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
@@ -664,6 +672,9 @@ class VaultUiTest {
         compose.onNodeWithText("Delete GitHub instead").performClick()
         compose.onNodeWithText("Delete GitHub").performClick()
         waitFor("No accounts yet")
+        // No accounts: neither the countdown line nor its bar (vault.md §3).
+        assertEquals(0, compose.onAllNodesWithText("Codes change in", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithTag("countdown-bar", useUnmergedTree = true).fetchSemanticsNodes().size)
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("No backup yet").assertIsDisplayed()
@@ -681,6 +692,33 @@ class VaultUiTest {
         compose.onNodeWithText("Delete all accounts").assertIsNotEnabled()
         compose.onNodeWithText("Type “delete”").performTextReplacement("delete")
         compose.onNodeWithText("Delete all accounts").assertIsEnabled().performClick()
+        until { host.model.state.value.phase == Phase.SETUP }
+    }
+
+    @Test fun withOneAccountDeleteAllNamesItAndSettingsFollowTheDesignsOrder() {
+        setUpWithAnAccount()
+        waitFor("Back up your accounts")
+        compose.runOnIdle { host.model.backupDone() }
+        until { compose.onAllNodesWithContentDescription("Cancel").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Cancel").performClick()
+        waitForRow("GitHub, me@example.net")
+        compose.onAllNodesWithTag("countdown-bar", useUnmergedTree = true).onFirst().assertExists()
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Settings").performClick()
+        // vault.md §8: Hide codes, Backup reminders, then Back up now.
+        val top = { text: String -> compose.onAllNodesWithText(text).onFirst().fetchSemanticsNode().boundsInRoot.top }
+        waitFor("Backup reminders")
+        assert(top("Hide codes") < top("Backup reminders")) { "Hide codes above Backup reminders" }
+        assert(top("Backup reminders") < top("Back up now")) { "Backup reminders above Back up now" }
+        compose.disableAccessibilityChecks() // see deletingAllAccountsNeedsTypingDelete
+        compose.onNodeWithText("Delete all accounts and start over…").performScrollTo()
+        compose.enableAccessibilityChecks()
+        compose.onNodeWithText("Delete all accounts and start over…").performClick()
+        waitFor("Delete GitHub (me@example.net) from this phone?")
+        compose.onNodeWithText("Only a backup file can bring it back.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Delete account").assertIsNotEnabled()
+        compose.onNodeWithText("Type “delete”").performTextInput("delete")
+        compose.onNodeWithText("Delete account").assertIsEnabled().performClick()
         until { host.model.state.value.phase == Phase.SETUP }
     }
 }

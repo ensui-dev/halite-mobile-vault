@@ -372,10 +372,12 @@ private fun KeyLostScreen(noScreenLock: Boolean, vm: VaultHost) {
 
 /**
  * Deleting every account (DM14): the rare irreversible case, so the person types "delete".
- * [count] is null when the vault can't be opened (the key is lost).
+ * [count] is null when the vault can't be opened (the key is lost). With one account, [only]
+ * names it (vault.md §8); it's null if a search hides it.
  */
 @Composable
-private fun DeleteAllDialog(count: Int?, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+private fun DeleteAllDialog(count: Int?, only: AccountInfo? = null, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val one = count == 1
     var typed by remember { mutableStateOf("") }
     val ready = typed.trim().equals("delete", ignoreCase = true)
     AlertDialog(
@@ -384,20 +386,21 @@ private fun DeleteAllDialog(count: Int?, onDismiss: () -> Unit, onConfirm: () ->
             ScreenTitle(
                 when (count) {
                     null, 0 -> "Delete all accounts from this phone?"
-                    1 -> "Delete your account from this phone?"
+                    1 -> only?.let { if (it.account.isBlank()) "Delete ${it.title} from this phone?" else "Delete ${it.title} (${it.account}) from this phone?" }
+                        ?: "Delete your account from this phone?"
                     else -> "Delete all $count accounts from this phone?"
                 },
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Only a backup file can bring them back. Type “delete” to confirm.")
+                Text("Only a backup file can bring ${if (one) "it" else "them"} back. Type “delete” to confirm.")
                 OutlinedTextField(typed, { typed = it }, label = { Text("Type “delete”") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
             TextButton(onClick = onConfirm, enabled = ready) {
-                Text("Delete all accounts", color = if (ready) Halite.colors.danger else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                Text(if (one) "Delete account" else "Delete all accounts", color = if (ready) Halite.colors.danger else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -692,12 +695,16 @@ private fun Unlocked(vm: VaultHost) {
                     )
                 }
             }
-            LinearProgressIndicator(
-                progress = { secondsLeft / period.toFloat() },
-                // Decorative (hidden from screen readers).
-                modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
-                color = if (ending) Halite.colors.warning else MaterialTheme.colorScheme.primary,
-            )
+            // With no accounts, neither the countdown line nor its bar (vault.md §3).
+            if (state.codes.isNotEmpty()) {
+                LinearProgressIndicator(
+                    progress = { secondsLeft / period.toFloat() },
+                    // Decorative (hidden from screen readers).
+                    // (The tag is for tests; screen readers don't read tags.)
+                    modifier = Modifier.fillMaxWidth().clearAndSetSemantics { testTag = "countdown-bar" },
+                    color = if (ending) Halite.colors.warning else MaterialTheme.colorScheme.primary,
+                )
+            }
             // vault.md §2 (DM29): once, after an unlock that found the fingerprints or faces changed.
             if (state.enrolmentChanged) {
                 Surface(color = Halite.colors.warningSubtle, contentColor = Halite.colors.warningSubtleOn) {
@@ -1111,7 +1118,16 @@ private fun SetupKeyScreen(vm: VaultHost, onBack: () -> Unit, onDone: () -> Unit
             OutlinedTextField(
                 key, { key = it; error = null },
                 label = { Text("Setup key") },
-                supportingText = { Text("Spaces don't matter.") },
+                isError = error != null,
+                // The hint, which an error replaces while shown (pattern 4).
+                supportingText = {
+                    val message = error
+                    if (message != null) {
+                        Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    } else {
+                        Text("Spaces don't matter.")
+                    }
+                },
                 textStyle = setupKeyStyle(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                 singleLine = true,
@@ -1132,7 +1148,6 @@ private fun SetupKeyScreen(vm: VaultHost, onBack: () -> Unit, onDone: () -> Unit
                 Choice("Changes every", SetupKey.Options.PERIODS, options.period, { "$it seconds" }) { options = options.copy(period = it); error = null }
                 Choice("Algorithm", SetupKey.Algorithm.entries, options.algorithm, { it.label }) { options = options.copy(algorithm = it); error = null }
             }
-            error?.let { StatusText(it) }
             Button(
                 enabled = account.isNotBlank() && key.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
@@ -1909,6 +1924,37 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
                 trailingContent = { Switch(checked = prefs.hideCodes, onCheckedChange = null) },
                 modifier = Modifier.toggleable(value = prefs.hideCodes, role = Role.Switch) { prefs.changeHideCodes(it) },
             )
+            var reminders by remember { mutableStateOf(vm.model.remindersEnabled) }
+            val context = LocalContext.current
+            var notificationsOn by remember { mutableStateOf(sh.halite.vault.BackupReminderWorker.allowed(context)) }
+            LifecycleResumeEffect(Unit) {
+                notificationsOn = sh.halite.vault.BackupReminderWorker.allowed(context)
+                onPauseOrDispose {}
+            }
+            ListItem(
+                headlineContent = { Text("Backup reminders") },
+                supportingContent = {
+                    if (reminders && !notificationsOn) {
+                        Column {
+                            Text("Notifications are off for Halite Vault.")
+                            TextButton(onClick = {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                                )
+                            }) { Text("Open settings") }
+                        }
+                    } else {
+                        Text("At most once a month, when changes aren't in your backup.")
+                    }
+                },
+                trailingContent = {
+                    Switch(
+                        checked = reminders,
+                        onCheckedChange = { reminders = it; vm.model.setRemindersEnabled(it) },
+                        modifier = Modifier.semantics { contentDescription = "Backup reminders" },
+                    )
+                },
+            )
             // vault.md §8: the whole row backs up; when, and what isn't in it yet.
             val last = vm.model.lastBackupAt
             ListItem(
@@ -1940,37 +1986,6 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
                 headlineContent = { Text("Check backup file") },
                 supportingContent = { Text("Opens a backup with its passphrase, without changing anything here.") },
                 modifier = Modifier.clickable(role = Role.Button, onClick = onCheck),
-            )
-            var reminders by remember { mutableStateOf(vm.model.remindersEnabled) }
-            val context = LocalContext.current
-            var notificationsOn by remember { mutableStateOf(sh.halite.vault.BackupReminderWorker.allowed(context)) }
-            LifecycleResumeEffect(Unit) {
-                notificationsOn = sh.halite.vault.BackupReminderWorker.allowed(context)
-                onPauseOrDispose {}
-            }
-            ListItem(
-                headlineContent = { Text("Backup reminders") },
-                supportingContent = {
-                    if (reminders && !notificationsOn) {
-                        Column {
-                            Text("Notifications are off for Halite Vault.")
-                            TextButton(onClick = {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
-                                )
-                            }) { Text("Open settings") }
-                        }
-                    } else {
-                        Text("At most once a month, when changes aren't in your backup.")
-                    }
-                },
-                trailingContent = {
-                    Switch(
-                        checked = reminders,
-                        onCheckedChange = { reminders = it; vm.model.setRemindersEnabled(it) },
-                        modifier = Modifier.semantics { contentDescription = "Backup reminders" },
-                    )
-                },
             )
             // Fixed for the suite (D31): information, not a control.
             ListItem(
@@ -2037,7 +2052,7 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
         }
     }
     if (confirmDeleteAll) {
-        DeleteAllDialog(count = state.accountCount, onDismiss = { confirmDeleteAll = false }) {
+        DeleteAllDialog(count = state.accountCount, only = state.accounts.singleOrNull(), onDismiss = { confirmDeleteAll = false }) {
             confirmDeleteAll = false
             vm.launch { startOver() }
         }
