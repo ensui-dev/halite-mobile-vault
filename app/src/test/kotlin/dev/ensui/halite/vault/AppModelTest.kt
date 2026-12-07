@@ -50,7 +50,7 @@ class AppModelTest {
         // A new code every 30 s: the window number, so a test can tell this code from the next.
         override fun codes(unixTime: Long) = items.map {
             val w = "%06d".format(unixTime / 30 % 1_000_000)
-            CodeInfo(it.id, "${w.take(3)} ${w.drop(3)}", w, (30 - unixTime % 30).toUInt())
+            CodeInfo(it.id, "${w.take(3)} ${w.drop(3)}", w, (30 - unixTime % 30).toUInt(), period = 30u)
         }
         override fun addLink(link: ByteArray): Long {
             val text = String(link)

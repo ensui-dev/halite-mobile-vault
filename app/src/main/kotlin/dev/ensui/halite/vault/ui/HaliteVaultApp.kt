@@ -32,17 +32,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import dev.ensui.halite.ui.HaliteIcons
+import dev.ensui.halite.ui.licences.HaliteLicences
+import dev.ensui.halite.ui.licences.LicenceText
+import dev.ensui.halite.ui.licences.LicencesList
+import dev.ensui.halite.ui.licences.Notices
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
@@ -61,6 +61,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -85,8 +86,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -110,7 +109,7 @@ import kotlinx.coroutines.launch
 /** Pattern 14 (motion.duration.highlight): a just-added row's accent.subtle tint fades out over this long, starting at once. */
 private const val HIGHLIGHT_FADE_MS = 2_000
 
-private enum class Route { CODES, ADD, SCAN, KEY, EDIT, BACKUP, SETTINGS, RESTORE }
+private enum class Route { CODES, ADD, SCAN, KEY, EDIT, BACKUP, SETTINGS, RESTORE, LICENCES, LICENCE }
 
 /** type.code.row (tokens; owner W-S8-4): codes in list rows, titleLarge in the default font, semibold, tabular figures. */
 @Composable
@@ -211,7 +210,7 @@ private fun LockedScreen(busy: Boolean, status: String?, afterAway: Boolean, onU
     Scaffold { pad ->
         Column(Modifier.padding(pad)) {
             Centred {
-                Icon(Icons.Filled.Lock, contentDescription = null)
+                Icon(HaliteIcons.Lock, contentDescription = null, modifier = Modifier.size(32.dp))
                 Text("Halite Vault is locked", style = MaterialTheme.typography.headlineSmall)
                 if (afterAway) Text("Locked after 1 minute away.", textAlign = TextAlign.Center)
                 Text("Unlock with your fingerprint, face or screen-lock PIN.", textAlign = TextAlign.Center)
@@ -302,7 +301,7 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () ->
     Scaffold(topBar = {
         TopAppBar(
             title = { ScreenTitle(if (merging) "Restore from backup file" else "Restore a backup") },
-            navigationIcon = { IconButton(onClick = onCancel) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            navigationIcon = { IconButton(onClick = onCancel) { Icon(HaliteIcons.ArrowLeft, "Back") } },
         )
     }) { pad ->
         Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -361,6 +360,8 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () ->
 private fun Unlocked(vm: VaultHost) {
     val state by vm.model.state.collectAsState()
     var route by rememberSaveable { mutableStateOf(Route.CODES) }
+    // The open licence row, by name (rows are unique by name within the notices).
+    var licence by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<AccountInfo?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -384,9 +385,12 @@ private fun Unlocked(vm: VaultHost) {
             vm,
             onBackup = { route = Route.BACKUP },
             onRestore = { route = Route.RESTORE },
+            onLicences = { route = Route.LICENCES },
             onDone = { route = Route.CODES },
         )
         Route.RESTORE -> return RestoreScreen(vm, merging = true, onDone = { route = Route.CODES }) { route = Route.SETTINGS }
+        Route.LICENCES -> return LicencesScreen(onOpen = { licence = it.name; route = Route.LICENCE }, onBack = { route = Route.SETTINGS })
+        Route.LICENCE -> return LicenceScreen(licence, onBack = { route = Route.LICENCES })
         Route.CODES -> {}
     }
 
@@ -407,8 +411,8 @@ private fun Unlocked(vm: VaultHost) {
                 title = { ScreenTitle("Accounts") },
                 actions = {
                     if (state.accountCount > 0) TextButton(onClick = { editMode = !editMode }) { Text(if (editMode) "Done" else "Edit") }
-                    IconButton(onClick = { vm.model.lock() }) { Icon(Icons.Filled.Lock, "Lock") }
-                    IconButton(onClick = { route = Route.SETTINGS }) { Icon(Icons.Filled.Settings, "Settings") }
+                    IconButton(onClick = { vm.model.lock() }) { Icon(HaliteIcons.Lock, "Lock") }
+                    IconButton(onClick = { route = Route.SETTINGS }) { Icon(HaliteIcons.GearSix, "Settings") }
                 },
             )
         },
@@ -419,7 +423,7 @@ private fun Unlocked(vm: VaultHost) {
                 // the text in an expand animation, and on the M500 the button had no name at all
                 // for TalkBack.
                 ExtendedFloatingActionButton(onClick = { route = Route.ADD }) {
-                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Icon(HaliteIcons.Plus, contentDescription = null)
                     Spacer(Modifier.width(12.dp))
                     Text("Add account")
                 }
@@ -562,7 +566,7 @@ private fun AddScreen(vm: VaultHost, onScan: () -> Unit, onKey: () -> Unit, onDo
     Scaffold(topBar = {
         TopAppBar(
             title = { ScreenTitle("Add account") },
-            navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            navigationIcon = { IconButton(onClick = onDone) { Icon(HaliteIcons.ArrowLeft, "Back") } },
         )
     }) { pad ->
         Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -605,7 +609,7 @@ private fun SetupKeyScreen(vm: VaultHost, onDone: () -> Unit) {
     Scaffold(topBar = {
         TopAppBar(
             title = { ScreenTitle("Enter a setup key") },
-            navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            navigationIcon = { IconButton(onClick = onDone) { Icon(HaliteIcons.ArrowLeft, "Back") } },
         )
     }) { pad ->
         Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -646,7 +650,7 @@ private fun ScanScreen(vm: VaultHost, onDone: () -> Unit) {
     Scaffold(topBar = {
         TopAppBar(
             title = { ScreenTitle("Scan a QR code") },
-            navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Cancel") } },
+            navigationIcon = { IconButton(onClick = onDone) { Icon(HaliteIcons.ArrowLeft, "Cancel") } },
         )
     }) { pad ->
         Column(Modifier.padding(pad)) {
@@ -677,7 +681,7 @@ private fun EditScreen(vm: VaultHost, account: AccountInfo, onDone: () -> Unit) 
     Scaffold(topBar = {
         TopAppBar(
             title = { ScreenTitle("Edit account") },
-            navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Cancel") } },
+            navigationIcon = { IconButton(onClick = onDone) { Icon(HaliteIcons.ArrowLeft, "Cancel") } },
         )
     }) { pad ->
         Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -798,7 +802,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
     Scaffold(topBar = {
         TopAppBar(
             title = { ScreenTitle("Back up your accounts") },
-            navigationIcon = { if (!required) IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Cancel") } },
+            navigationIcon = { if (!required) IconButton(onClick = onDone) { Icon(HaliteIcons.ArrowLeft, "Cancel") } },
         )
     }) { pad ->
         Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -925,7 +929,7 @@ private fun PassphraseField(value: String, onChange: (String) -> Unit, label: St
         trailingIcon = {
             IconButton(onClick = { shown = !shown }) {
                 Icon(
-                    if (shown) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                    if (shown) HaliteIcons.EyeSlash else HaliteIcons.Eye,
                     contentDescription = if (shown) "Hide $label" else "Show $label",
                 )
             }
@@ -936,13 +940,13 @@ private fun PassphraseField(value: String, onChange: (String) -> Unit, label: St
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () -> Unit, onDone: () -> Unit) {
+private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () -> Unit, onLicences: () -> Unit, onDone: () -> Unit) {
     val state by vm.model.state.collectAsState()
     var confirmDeleteAll by remember { mutableStateOf(false) }
     Scaffold(topBar = {
         TopAppBar(
             title = { ScreenTitle("Settings") },
-            navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            navigationIcon = { IconButton(onClick = onDone) { Icon(HaliteIcons.ArrowLeft, "Back") } },
         )
     }) { pad ->
         Column(Modifier.padding(pad)) {
@@ -990,6 +994,11 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
                 },
             )
             ListItem(headlineContent = { Text("Halite Vault ${dev.ensui.halite.vault.BuildConfig.VERSION_NAME}") })
+            ListItem(
+                headlineContent = { Text("Licences") },
+                supportingContent = { Text("The open-source software in Halite Vault.") },
+                modifier = Modifier.clickable(role = Role.Button, onClick = onLicences),
+            )
             HorizontalDivider()
             ListItem(
                 headlineContent = { Text("Delete all accounts and start over…", color = Halite.colors.danger) },
@@ -1002,5 +1011,48 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
             confirmDeleteAll = false
             vm.launch { startOver() }
         }
+    }
+}
+
+/** The app's open-source notices, read from its assets off the main thread. */
+@Composable
+private fun rememberNotices(): Notices? {
+    val context = LocalContext.current
+    val notices by produceState<Notices?>(null) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { HaliteLicences.load(context) }
+    }
+    return notices
+}
+
+/** Settings → About → Licences (vault.md): grouped by kind, each row "name · licence". */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LicencesScreen(onOpen: (dev.ensui.halite.ui.licences.NoticeGroup) -> Unit, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val notices = rememberNotices()
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { ScreenTitle("Licences") },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(HaliteIcons.ArrowLeft, "Back") } },
+        )
+    }) { pad ->
+        if (notices != null) LicencesList(notices, onOpen, contentPadding = pad)
+    }
+}
+
+/** One licence row's packages and texts. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LicenceScreen(name: String, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val notices = rememberNotices()
+    val group = notices?.sections?.flatMap { it.groups }?.firstOrNull { it.name == name }
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { ScreenTitle(name) },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(HaliteIcons.ArrowLeft, "Back") } },
+        )
+    }) { pad ->
+        if (notices != null && group != null) LicenceText(group, notices, contentPadding = pad)
     }
 }

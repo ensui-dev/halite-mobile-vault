@@ -3,6 +3,21 @@ pluginManagement {
         google()
         mavenCentral()
         gradlePluginPortal()
+        // The core's Gradle plugin dev.ensui.halite.licences, published with its AARs.
+        maven {
+            name = "HaliteCore"
+            url = uri("https://maven.pkg.github.com/ensui-dev/halite-mobile-core")
+            credentials {
+                username = System.getenv("HALITE_PACKAGES_USER") ?: "token"
+                password = System.getenv("HALITE_PACKAGES_TOKEN") ?: ""
+            }
+            content { includeGroupByRegex("dev\\.ensui\\.halite.*") }
+        }
+        mavenLocal { content { includeGroupByRegex("dev\\.ensui\\.halite.*") } }
+    }
+    plugins {
+        // The same version as the core's AARs (app/build.gradle.kts; -PcoreVersion to override).
+        id("dev.ensui.halite.licences") version (providers.gradleProperty("coreVersion").orNull ?: "0.2.0")
     }
 }
 dependencyResolutionManagement {
