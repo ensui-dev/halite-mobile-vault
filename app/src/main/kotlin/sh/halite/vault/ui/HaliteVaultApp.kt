@@ -1128,6 +1128,16 @@ private fun EditScreen(vm: VaultHost, account: AccountInfo, onDone: () -> Unit) 
             copiedAt = 0
         }
     }
+    // With Hide codes on, Show as on the rows (vault.md §5): 10 s, restarted by each Show, and
+    // hidden again on leaving the screen (it isn't kept) or the app.
+    var shownAt by remember { mutableStateOf(0) }
+    if (shownAt > 0) {
+        LaunchedEffect(shownAt) {
+            delay(SHOW_CODE_MS)
+            shownAt = 0
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { shownAt = 0 }
     LaunchedEffect(Unit) {
         while (true) {
             vm.model.tick()
@@ -1168,16 +1178,27 @@ private fun EditScreen(vm: VaultHost, account: AccountInfo, onDone: () -> Unit) 
             Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // The code, large (code.display), with [Copy code]; hidden like the list when Hide codes is on.
+            // The code, large (code.display), with [Copy code]; with Hide codes on, hidden until
+            // Show, and Copy code copies without showing it.
+            val hidden = hideCodes && shownAt == 0
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (hideCodes) "••• •••" else code?.display ?: "",
+                    if (hidden) "••• •••" else code?.display ?: "",
                     style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f).semantics {
-                        contentDescription = if (hideCodes) "Code hidden" else "Code ${spelled(code?.digits ?: "")}"
+                        contentDescription = if (hidden) "Code hidden" else "Code ${spelled(code?.digits ?: "")}"
                     },
                 )
+                if (hideCodes) {
+                    // A full 48 dp target: the big code and Copy code leave it little room.
+                    IconButton(onClick = { shownAt = if (hidden) shownAt + 1 else 0 }, modifier = Modifier.size(48.dp)) {
+                        Icon(
+                            if (hidden) HaliteIcons.Eye else HaliteIcons.EyeSlash,
+                            contentDescription = if (hidden) "Show code for ${account.title}" else "Hide code for ${account.title}",
+                        )
+                    }
+                }
                 TextButton(onClick = {
                     if (code != null) {
                         copySensitive(context, code.digits)

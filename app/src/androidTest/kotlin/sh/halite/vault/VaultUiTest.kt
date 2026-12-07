@@ -361,6 +361,22 @@ class VaultUiTest {
         compose.onNodeWithContentDescription("Show code for GitHub").performClick()
         until { rows("GitHub, me@example.net, code hidden").isEmpty() && rows("GitHub, me@example.net, code").isNotEmpty() }
         compose.waitUntil(15_000) { rows("GitHub, me@example.net, code hidden").isNotEmpty() }
+
+        // The account screen does the same with its big code (vault.md §5).
+        compose.onNodeWithContentDescription("Forge, ops@example.net, code", substring = true).performTouchInput { longClick() }
+        compose.onNodeWithText("Edit").performClick()
+        waitFor("Edit account")
+        compose.onNodeWithContentDescription("Code hidden").assertIsDisplayed()
+        compose.onNodeWithText("Copy code").performClick()
+        waitFor("Copied")
+        compose.onNodeWithContentDescription("Code hidden").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Show code for Forge").performClick()
+        until { compose.onAllNodesWithContentDescription("Code hidden").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithContentDescription("Hide code for Forge").performClick()
+        compose.onNodeWithContentDescription("Code hidden").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Show code for Forge").performClick()
+        compose.waitUntil(15_000) { compose.onAllNodesWithContentDescription("Code hidden").fetchSemanticsNodes().isNotEmpty() }
+        compose.onRoot().tryPerformAccessibilityChecks()
     }
 
     @Test fun aRestoreOnFirstRunSaysHowManyCameBack() {
