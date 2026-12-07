@@ -327,6 +327,28 @@ class VaultUiTest {
         compose.waitUntil(15_000) { rows("GitHub, me@example.net, code hidden").isNotEmpty() }
     }
 
+    @Test fun aRestoreOnFirstRunSaysHowManyCameBack() {
+        twoAccounts()
+        // A real backup from the real core, then start over and restore it (the system file
+        // picker can't be driven from here, so the file goes straight to the model).
+        var file: ByteArray? = null
+        host.launch { file = backup("correct horse battery staple".toByteArray()).getOrThrow() }
+        until { file != null }
+        host.launch { startOver() }
+        waitFor("Get started")
+        compose.onNodeWithText("Restore from backup file").performClick()
+        waitFor("Choose backup file")
+        compose.onNodeWithText("Passphrase").assertIsDisplayed()
+        compose.onRoot().tryPerformAccessibilityChecks()
+        host.launch {
+            val n = readBackup(file!!, "correct horse battery staple".toByteArray()).getOrThrow()
+            restore(n)
+        }
+        waitFor("Restored 2 accounts.")
+        waitForRow("GitHub, me@example.net")
+        waitForRow("Forge, ops@example.net")
+    }
+
     @Test fun theFirstBackupsOnlyWayOutDeletesTheAccount() {
         setUpWithAnAccount()
         waitFor("Back up your accounts")

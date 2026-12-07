@@ -121,6 +121,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import sh.halite.core.CodeInfo
 import kotlin.math.roundToInt
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.lifecycle.Lifecycle
@@ -385,6 +387,11 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () ->
     var file by remember { mutableStateOf<ByteArray?>(null) }
     var passphrase by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    // The chosen file as the picker names it: "halite-backup-2026-12-01.halb · 1 December 2026".
+    var chosen by remember { mutableStateOf<String?>(null) }
+    // vault.md §7: from the second wrong passphrase on the same file, the damaged-copy hint.
+    val hint = remember { sh.halite.vault.RestoreHint() }
+    var showHint by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     // From Settings (DM13): what the merge did, shown until Done.
     var merged by remember { mutableStateOf<String?>(null) }
@@ -393,12 +400,15 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () ->
         if (uri != null) {
             file = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             error = if (file == null) "That file couldn't be read." else null
+            chosen = if (file == null) null else chosenFile(context, uri)
+            hint.fileChosen()
+            showHint = false
         }
     }
     BackHandler(onBack = onCancel)
     Scaffold(topBar = {
         TopAppBar(
-            title = { ScreenTitle(if (merging) "Restore from backup file" else "Restore a backup") },
+            title = { ScreenTitle("Restore from backup file") },
             navigationIcon = { IconButton(onClick = onCancel) { Icon(HaliteIcons.ArrowLeft, "Back") } },
         )
     }) { pad ->
@@ -413,36 +423,40 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () ->
                 if (merging) "Choose a backup file, then enter its passphrase. Accounts already on this phone aren't added twice."
                 else "Choose your backup file, then type its passphrase.",
             )
-            SecondaryButton(onClick = { pick.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (file == null) "Choose backup file" else "Backup file chosen")
+            // Step 1: the system picker (suite D33); the chosen file's name and date under it.
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SecondaryButton(onClick = { pick.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (file == null) "Choose backup file" else "Choose another file")
+                }
+                chosen?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = Halite.colors.textMuted, modifier = Modifier.padding(horizontal = 4.dp))
+                }
             }
-            OutlinedTextField(
-                value = passphrase,
-                onValueChange = { passphrase = it },
-                label = { Text("Backup passphrase") },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // Step 2, with show/hide.
+            PassphraseField(value = passphrase, onChange = { passphrase = it }, label = "Passphrase", supporting = null)
             (error ?: state.status)?.let { StatusText(it) }
+            if (showHint) {
+                Text(sh.halite.vault.RestoreHint.SENTENCE, style = MaterialTheme.typography.bodyMedium, color = Halite.colors.textMuted)
+            }
             Button(
                 enabled = file != null && passphrase.isNotEmpty() && !working && !state.busy,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     working = true
                     error = null
+                    showHint = false
                     scope.launch {
                         val read = vm.model.readBackup(file!!, passphrase.toByteArray())
-                        read.onFailure { error = it.message }
-                        read.onSuccess {
+                        // The core's sentences, as written ("That passphrase doesn't open this backup.", …).
+                        read.onFailure { error = it.message; showHint = hint.failed(it) }
+                        read.onSuccess { count ->
                             passphrase = ""
                             if (merging) {
                                 vm.model.mergeRestored()
                                     .onSuccess { merged = it.sentence() }
                                     .onFailure { error = it.message }
                             } else {
-                                vm.model.restore()
+                                vm.model.restore(count)
                             }
                         }
                         working = false
@@ -514,6 +528,16 @@ private fun Unlocked(vm: VaultHost) {
             if (copied == c) copied = null
         }
     }
+    // "Restored 3 accounts." after a restore on first run or key lost (vault.md §7): a plain
+    // confirmation, so a short snackbar on Android (pattern 11).
+    // Shown from the screen's scope: clearing the state must not cancel the snackbar.
+    val snackbar = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    LaunchedEffect(state.restored) {
+        val n = state.restored ?: return@LaunchedEffect
+        snackbarScope.launch { snackbar.showSnackbar(if (n == 1) "Restored 1 account." else "Restored $n accounts.") }
+        vm.model.restoredShown()
+    }
     // One row at a time has its Edit revealed by a swipe (vault.md §3, Android details).
     var swiped by remember { mutableStateOf<Long?>(null) }
     // Delete… from a row's menu or its TalkBack action, waiting for the confirmation.
@@ -580,6 +604,7 @@ private fun Unlocked(vm: VaultHost) {
                 )
             }
         },
+        snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             // One primary action per view: with no accounts, the empty state's button is it (DM15).
             if (state.accountCount > 0) {
@@ -1385,6 +1410,23 @@ private fun ReminderOffer(onTurnOn: () -> Unit, onNotNow: () -> Unit) {
         dismissButton = { TextButton(onClick = onNotNow) { Text("Not now") } },
     )
 }
+
+/**
+ * A chosen backup file as the Restore screen names it: "halite-backup-2026-12-01.halb · 1 December
+ * 2026", from what the picker says; the name alone when it gives no date.
+ */
+private fun chosenFile(context: android.content.Context, uri: android.net.Uri): String? = runCatching {
+    val cols = arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+    context.contentResolver.query(uri, cols, null, null, null)?.use { c ->
+        if (!c.moveToFirst()) return@use null
+        val name = c.getString(0) ?: return@use null
+        val i = c.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+        val modified = if (i >= 0 && !c.isNull(i)) c.getLong(i) else 0L
+        if (modified <= 0) name
+        else "$name · " + java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG)
+            .format(java.time.Instant.ofEpochMilli(modified).atZone(java.time.ZoneId.systemDefault()).toLocalDate())
+    }
+}.getOrNull()
 
 /** The name the person gave the file in the system picker, if it says. */
 private fun displayName(context: android.content.Context, uri: android.net.Uri): String? = runCatching {

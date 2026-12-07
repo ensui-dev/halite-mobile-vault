@@ -37,6 +37,8 @@ data class UiState(
     val highlighted: Set<Long> = emptySet(),
     /** Setup or restore found no screen lock: the pattern-17 state shows until one is set. */
     val noScreenLock: Boolean = false,
+    /** A restore (first run or key lost) just brought this many accounts; said once on Accounts. */
+    val restored: Int? = null,
 )
 
 /** How long the app may stay in the background before it locks itself (decision D31). */
@@ -321,13 +323,20 @@ class AppModel(
         passphrase.fill(0)
     }
 
-    /** Restore, step 2: a new key behind the prompt and a new vault with the backup's accounts. */
-    suspend fun restore() = guardedBusy {
+    /**
+     * Restore, step 2: a new key behind the prompt and a new vault with the backup's [count]
+     * accounts, which Accounts then says ("Restored 3 accounts.").
+     */
+    suspend fun restore(count: Int) = guardedBusy {
         vault?.lock()
         vault = null
         newVault("Restore your codes") { k, w -> store.createRestored(k, w) }
         backedUpNow()
+        _state.update { it.copy(restored = count) }
     }
+
+    /** "Restored 3 accounts." was shown. */
+    fun restoredShown() = _state.update { it.copy(restored = null) }
 
     /**
      * Restoring from Settings (DM13), after [readBackup]: adds the backup's accounts that

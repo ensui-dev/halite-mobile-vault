@@ -176,8 +176,11 @@ class AppModelTest {
         guard.invalidated = false
 
         assertEquals(1, m.readBackup("file".toByteArray(), "pass".toByteArray()).getOrThrow())
-        m.restore()
+        m.restore(1)
         assertEquals(Phase.UNLOCKED, m.state.value.phase)
+        assertEquals("Accounts says how many came back", 1, m.state.value.restored)
+        m.restoredShown()
+        assertNull(m.state.value.restored)
     }
 
     @Test fun cancellingAndNoScreenLockAreReported() = runTest {
