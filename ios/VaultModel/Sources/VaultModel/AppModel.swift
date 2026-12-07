@@ -56,6 +56,7 @@ public final class AppModel {
     @ObservationIgnored private let reminders: ReminderStore
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let autoFill: AutoFillIdentities
+    @ObservationIgnored private let flags: SharedFlags
     /// What was last handed to the system's list (nil: not since this unlock), so it's replaced
     /// only when it changes, one replacement after another.
     @ObservationIgnored private var registered: [AutoFillEntry]?
@@ -64,9 +65,11 @@ public final class AppModel {
     @ObservationIgnored private var leftAt: Date?
 
     public init(store: Store, guard guardKey: KeyGuard, reminders: ReminderStore = MemoryReminderStore(),
-                autoFill: AutoFillIdentities = NoAutoFill(), now: @escaping () -> Date = Date.init) {
+                autoFill: AutoFillIdentities = NoAutoFill(), flags: SharedFlags = MemoryFlags(),
+                now: @escaping () -> Date = Date.init) {
         self.store = store
         self.autoFill = autoFill
+        self.flags = flags
         self.guardKey = guardKey
         self.reminders = reminders
         self.now = now
@@ -214,7 +217,10 @@ public final class AppModel {
                 return (SendableVault(try s.store.open(dataKey: u.dataKey)), u.biometryChanged)
             }.value
             opened(v.vault)
-            biometryWarning = changed
+            // Kept until Accounts has shown it (biometryWarningShown), here or after the
+            // AutoFill extension noticed the change.
+            if changed { flags.biometryWarningPending = true }
+            biometryWarning = flags.biometryWarningPending
         }
     }
 
@@ -349,6 +355,17 @@ public final class AppModel {
     public func noticeShown() { notice = nil }
 
     public func dismissBiometryWarning() { biometryWarning = false }
+
+    /// Accounts' banner appeared: no other unlock shows it again.
+    public func biometryWarningShown() { flags.biometryWarningPending = false }
+
+    /// AutoFill's matches for a page at `host` (empty when locked).
+    public func accounts(forHost host: String) -> [AccountInfo] {
+        (try? vault?.accountsForHost(host)) ?? []
+    }
+
+    /// Every account, unfiltered by the search (AutoFill's sheet).
+    public func allAccounts() -> [AccountInfo] { (try? vault?.accounts(query: "")) ?? [] }
 
     // MARK: Backup and restore
 

@@ -24,6 +24,8 @@ public protocol Store: AnyObject {
 /// An unlocked vault.
 public protocol OpenVault: AnyObject {
     func accounts(query: String) throws -> [AccountInfo]
+    /// AutoFill's matches for a page at `host`: accounts whose website is it or a parent of it.
+    func accountsForHost(_ host: String) throws -> [AccountInfo]
     func codes(unixTime: UInt64) throws -> [CodeInfo]
     func addLink(_ link: Data) throws -> UInt64
     /// A camera frame's brightness plane: a setup code found and added, another QR code, or none.
@@ -121,6 +123,7 @@ final class CoreVault: OpenVault {
     init(_ vault: Vault) { self.vault = vault }
 
     func accounts(query: String) throws -> [AccountInfo] { try vault.accounts(query: query) }
+    func accountsForHost(_ host: String) throws -> [AccountInfo] { try vault.accountsForHost(host: host) }
     func codes(unixTime: UInt64) throws -> [CodeInfo] { try vault.codes(unixTime: unixTime) }
     func addLink(_ link: Data) throws -> UInt64 { try vault.addLink(link: link) }
     func scanFrame(luma: Data, width: Int, height: Int, rowStride: Int) throws -> ScanResult {

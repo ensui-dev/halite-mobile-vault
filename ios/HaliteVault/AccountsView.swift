@@ -155,6 +155,7 @@ struct AccountsList: View {
             }
             if model.biometryWarning {
                 Section { biometryBanner }
+                    .onAppear { model.biometryWarningShown() }
             }
             if model.backupNeed == .stale {
                 Section { staleBanner }

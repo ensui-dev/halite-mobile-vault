@@ -11,7 +11,8 @@ struct HaliteVaultApp: App {
         store: CoreStore(dir: VaultFolder.location().path),
         guard: SecureEnclaveKeyGuard(),
         reminders: DefaultsReminderStore(),
-        autoFill: SystemAutoFillIdentities())
+        autoFill: SystemAutoFillIdentities(),
+        flags: GroupFlags())
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("appearance") private var appearance = Appearance.system
 
