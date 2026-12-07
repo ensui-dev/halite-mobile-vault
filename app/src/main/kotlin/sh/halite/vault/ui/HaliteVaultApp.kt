@@ -801,8 +801,12 @@ private fun AccountRow(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                // A pencil joins the word once the core has PencilSimple (components §10).
-                Text("Edit", color = Halite.colors.actionPrimarySubtleOn, style = MaterialTheme.typography.labelLarge)
+                // Components §10: pencil-simple with the word "Edit" (the icon is decorative).
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(HaliteIcons.PencilSimple, contentDescription = null, tint = Halite.colors.actionPrimarySubtleOn)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Edit", color = Halite.colors.actionPrimarySubtleOn, style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
         ListItem(

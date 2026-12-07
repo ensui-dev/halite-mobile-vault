@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.dp
 /**
  * Two Phosphor 2.1.1 Regular icons (MIT, already in the licence notices through the core) that
  * the core's HaliteIcons doesn't have yet (components §10). Delete this file and use HaliteIcons
- * once a core release includes them (planned for the release after 0.3.0, with PencilSimple).
+ * once a core release includes them (the release after 0.3.0).
  */
 internal object AppIcons {
     val MagnifyingGlass: ImageVector by lazy {
