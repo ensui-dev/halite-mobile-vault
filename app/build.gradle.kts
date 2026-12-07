@@ -18,7 +18,7 @@ val appVersion = release["MARKETING_VERSION"]?.takeIf { Regex("""\d+\.\d+\.\d+""
     ?: error("VERSION: MARKETING_VERSION must be X.Y.Z")
 val appBuild = release["CURRENT_PROJECT_VERSION"]?.toIntOrNull()?.takeIf { it > 0 }
     ?: error("VERSION: CURRENT_PROJECT_VERSION must be a whole number above 0")
-val core = providers.gradleProperty("coreVersion").orNull ?: "0.3.4"
+val core = providers.gradleProperty("coreVersion").orNull ?: "0.3.5"
 
 android {
     namespace = "sh.halite.vault"
