@@ -56,7 +56,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -228,7 +227,7 @@ private fun SetupScreen(busy: Boolean, status: String?, noScreenLock: Boolean, o
                 Button(onClick = onCreate, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text(if (busy) "Waiting for you to confirm…" else "Get started")
                 }
-                OutlinedButton(onClick = { restoring = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                SecondaryButton(onClick = { restoring = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text("Restore from backup file")
                 }
                 status?.let { StatusText(it, textAlign = TextAlign.Center) }
@@ -309,7 +308,7 @@ private fun KeyLostScreen(noScreenLock: Boolean, vm: VaultHost) {
                     textAlign = TextAlign.Center,
                 )
                 Button(onClick = { restoring = true }, modifier = Modifier.fillMaxWidth()) { Text("Restore from backup file") }
-                OutlinedButton(onClick = { confirmStartOver = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete all accounts and start over…") }
+                SecondaryButton(onClick = { confirmStartOver = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete all accounts and start over…") }
             }
         }
     }
@@ -391,7 +390,7 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () ->
                 if (merging) "Choose a backup file, then enter its passphrase. Accounts already on this phone aren't added twice."
                 else "Choose your backup file, then type its passphrase.",
             )
-            OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+            SecondaryButton(onClick = { pick.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (file == null) "Choose backup file" else "Backup file chosen")
             }
             OutlinedTextField(
@@ -731,7 +730,7 @@ private fun AddScreen(vm: VaultHost, onScan: () -> Unit, onKey: () -> Unit, onDo
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedButton(onClick = { pasteText(context)?.let { link = it.trim() } }, modifier = Modifier.fillMaxWidth()) { Text("Paste") }
+            SecondaryButton(onClick = { pasteText(context)?.let { link = it.trim() } }, modifier = Modifier.fillMaxWidth()) { Text("Paste") }
             error?.let { StatusText(it) }
             Button(
                 enabled = link.isNotBlank(),
@@ -864,7 +863,7 @@ private fun EditScreen(vm: VaultHost, account: AccountInfo, onDone: () -> Unit) 
                 error = vm.model.edit(account.id.toLong(), issuer.trim(), name.trim())
                 if (error == null) onDone()
             }, modifier = Modifier.fillMaxWidth()) { Text("Save") }
-            OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete account") }
+            SecondaryButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete account") }
         }
     }
     if (confirmDelete) {
@@ -1017,7 +1016,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
             Button(enabled = ready, modifier = Modifier.fillMaxWidth(), onClick = { make { save.launch(name) } }) {
                 Text(if (working) "Encrypting…" else if (saveFailed) "Try again" else "Save to a file")
             }
-            OutlinedButton(enabled = ready, modifier = Modifier.fillMaxWidth(), onClick = {
+            SecondaryButton(enabled = ready, modifier = Modifier.fillMaxWidth(), onClick = {
                 make { bytes ->
                     val dir = context.cacheDir.resolve("share").apply { mkdirs() }
                     val out = dir.resolve(name).apply { writeBytes(bytes) }
