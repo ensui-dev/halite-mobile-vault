@@ -59,8 +59,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,6 +67,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -439,8 +438,6 @@ private fun Unlocked(vm: VaultHost) {
     // The open licence row, by name (rows are unique by name within the notices).
     var licence by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<AccountInfo?>(null) }
-    val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
 
@@ -472,6 +469,15 @@ private fun Unlocked(vm: VaultHost) {
 
     val hideCodes = LocalAppPrefs.current.hideCodes
     var revealed by remember { mutableStateOf<Long?>(null) }
+    // The row that just copied its code says so for 2 s (pattern 11, vault.md §3); each copy
+    // restarts the 2 s, also on the same row.
+    var copied by remember { mutableStateOf<Pair<Long, Int>?>(null) }
+    copied?.let { c ->
+        LaunchedEffect(c) {
+            delay(COPIED_MS)
+            if (copied == c) copied = null
+        }
+    }
     var editMode by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -508,7 +514,6 @@ private fun Unlocked(vm: VaultHost) {
                 }
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
     ) { pad ->
         Column(Modifier.padding(pad)) {
             if (state.codes.isNotEmpty()) {
@@ -587,6 +592,13 @@ private fun Unlocked(vm: VaultHost) {
             val reduceMotion = remember {
                 Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
             }
+            // TalkBack hears "Copied" once per copy: this live region exists only while a row
+            // says it (the rows' own semantics are their sentence).
+            copied?.let { c ->
+                key(c) {
+                    Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = "Copied" })
+                }
+            }
             LazyColumn {
                 items(state.accounts, key = { it.id.toLong() }) { account ->
                     val fresh = account.id.toLong() in state.highlighted
@@ -619,7 +631,7 @@ private fun Unlocked(vm: VaultHost) {
                         if (code != null) {
                             copySensitive(context, code.digits)
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) // haptic.selection (D18)
-                            scope.launch { snackbar.showSnackbar("Copied") }
+                            copied = account.id.toLong() to ((copied?.second ?: 0) + 1)
                         }
                     }
                     ListItem(
@@ -662,7 +674,16 @@ private fun Unlocked(vm: VaultHost) {
                         headlineContent = { Text(account.title) },
                         supportingContent = {
                             Column {
-                                Text(account.account)
+                                if (copied?.first == account.id.toLong()) {
+                                    // In place of the account line; the code stays readable.
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(HaliteIcons.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp), tint = Halite.colors.textDefault)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Copied", style = MaterialTheme.typography.bodyMedium, color = Halite.colors.textDefault)
+                                    }
+                                } else {
+                                    Text(account.account)
+                                }
                                 if (ownPeriod) {
                                     Text(
                                         "Changes in $rowLeft s",
@@ -1059,6 +1080,9 @@ private fun displayName(context: android.content.Context, uri: android.net.Uri):
         if (c.moveToFirst()) c.getString(0) else null
     }
 }.getOrNull()
+
+/** How long a row says "Copied" (pattern 11). */
+private const val COPIED_MS = 2_000L
 
 /** The shortest backup passphrase. */
 private const val MIN_PASSPHRASE = 12
