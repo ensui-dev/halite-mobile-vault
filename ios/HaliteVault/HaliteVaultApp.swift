@@ -83,7 +83,7 @@ struct WelcomeView: View {
     var body: some View {
         CenteredMessage(icon: .lock, title: "Your codes, on this phone",
                         text: "Halite Vault keeps your two-factor codes in an encrypted vault on this phone. Opening it needs Face ID, Touch ID or your passcode.",
-                        detail: "After your first account, you'll save an encrypted backup. It's the only way back if Face ID or Touch ID changes on this iPhone, or its passcode is removed.",
+                        detail: "After your first account, you'll save an encrypted backup. It's the only way back if you remove this iPhone's passcode.",
                         status: model.status) {
             Button { Task { await model.setup() } } label: { Text("Get started").frame(maxWidth: .infinity) }
                 .buttonStyle(.halite(.primary))
@@ -120,7 +120,7 @@ struct KeyLostView: View {
 
     var body: some View {
         CenteredMessage(icon: .lock, title: "Restore your accounts",
-                        text: "Face ID or Touch ID changed on this iPhone, or its passcode was removed, so the key that opens your accounts stopped working. Restore them from your backup file.",
+                        text: "This iPhone's passcode was removed, so the key that opens your accounts was deleted. Set a passcode, then restore them from your backup file.",
                         detail: nil, status: nil) {
             Button { restoring = true } label: { Text("Restore from backup file").frame(maxWidth: .infinity) }
                 .buttonStyle(.halite(.primary))

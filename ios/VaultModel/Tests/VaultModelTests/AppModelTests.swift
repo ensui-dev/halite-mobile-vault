@@ -8,6 +8,7 @@ final class FakeGuard: KeyGuard, @unchecked Sendable {
     var available: Availability = .ready
     var hasKey = false
     var unwrapError: KeyGuardError?
+    var biometryChanged = false
     var reasons: [String] = []
 
     func availability() -> Availability { available }
@@ -15,11 +16,11 @@ final class FakeGuard: KeyGuard, @unchecked Sendable {
     func createKey() throws { hasKey = true }
     func deleteKey() { hasKey = false }
     func wrap(_ dataKey: Data) throws -> Data { Data(dataKey.reversed()) }
-    func unwrap(_ wrapped: Data, reason: String) throws -> Data {
+    func unwrap(_ wrapped: Data, reason: String) throws -> Unwrapped {
         reasons.append(reason)
         if let e = unwrapError { throw e }
         guard hasKey else { throw KeyGuardError.noKey }
-        return Data(wrapped.reversed())
+        return Unwrapped(dataKey: Data(wrapped.reversed()), biometryChanged: biometryChanged)
     }
 }
 
@@ -94,13 +95,31 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(m.busy)
     }
 
-    func testANewFaceMeansTheKeyIsLost() async {
+    func testRemovingThePasscodeMeansTheKeyIsLost() async {
         await model().setup()
         let m = model()
-        keys.unwrapError = .invalidated
+        keys.unwrapError = .noKey
         await m.unlock()
         XCTAssertEqual(m.phase, .keyLost)
-        XCTAssertNotNil(m.status)
+        XCTAssertEqual(m.status, "This iPhone's passcode was removed, so the key that opens your accounts was deleted. Set a passcode, then restore them from your backup file.")
+    }
+
+    func testChangedFacesWarnOnceUntilDismissedOrLocked() async {
+        await model().setup()
+        let m = model()
+        keys.biometryChanged = true
+        await m.unlock()
+        XCTAssertEqual(m.phase, .unlocked)
+        XCTAssertTrue(m.biometryWarning)
+        m.dismissBiometryWarning()
+        XCTAssertFalse(m.biometryWarning)
+        await m.unlock()
+        XCTAssertTrue(m.biometryWarning)
+        m.lock()
+        XCTAssertFalse(m.biometryWarning)
+        keys.biometryChanged = false
+        await m.unlock()
+        XCTAssertFalse(m.biometryWarning)
     }
 
     func testNoPasscodeMeansNoSetup() async {

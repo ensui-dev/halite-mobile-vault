@@ -96,6 +96,9 @@ struct AccountsList: View {
             if let notice = model.notice {
                 Section { noticeBanner(notice) }
             }
+            if model.biometryWarning {
+                Section { biometryBanner }
+            }
             if model.backupNeed == .stale {
                 Section { staleBanner }
             }
@@ -127,6 +130,21 @@ struct AccountsList: View {
             try? await Task.sleep(for: .seconds(4))
             model.noticeShown()
         }
+    }
+
+    /// Pattern 4, warning (DM29): the faces or fingers changed since the last unlock. Once, until
+    /// dismissed or locked.
+    private var biometryBanner: some View {
+        HStack(spacing: 12) {
+            HaliteIconView(.warning, size: 20).foregroundStyle(colors.warning).accessibilityHidden(true)
+            Text("Face ID or Touch ID changed on this iPhone. If that wasn't you, change your passcode.")
+                .font(HaliteType.body)
+                .foregroundStyle(colors.warningSubtleOn)
+            Spacer(minLength: 8)
+            Button("Dismiss") { model.dismissBiometryWarning() }
+                .buttonStyle(.halite(.quiet))
+        }
+        .listRowBackground(colors.warningSubtle)
     }
 
     /// Pattern 4, calm: changes that aren't in the backup yet.

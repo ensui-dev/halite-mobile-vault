@@ -58,7 +58,13 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["The two passphrases don't match."].exists)
         let save = app.buttons["Save to a file"]
         XCTAssertFalse(save.isEnabled, "off until the passphrase is acknowledged")
-        app.switches["I've saved it"].firstMatch.tap()
+        // As a person would: scroll the checkbox above the keyboard, then tap it once the list
+        // has stopped (a tap during the scroll only stops the scroll).
+        let saved = app.switches["I've saved it"].firstMatch
+        app.staticTexts["Halite Vault can't recover this passphrase. Keep it somewhere safe."].firstMatch.swipeUp()
+        Thread.sleep(forTimeInterval: 1)
+        saved.tap()
+        XCTAssertEqual(saved.value as? String, "1")
         XCTAssertTrue(save.isEnabled)
         save.tap()
         // The system's save panel (encrypting first takes a few seconds).
@@ -71,6 +77,8 @@ final class VaultFlowUITests: XCTestCase {
         if replace.waitForExistence(timeout: 3) { replace.tap() }
         XCTAssertTrue(app.staticTexts["Backup saved"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'halite-backup-' AND label ENDSWITH '.halb, 1 account.'")).firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Removing this iPhone’s passcode deletes the key' OR label BEGINSWITH \"Removing this iPhone's passcode deletes the key\"")).firstMatch.exists,
+                      "DM29: the passcode warning after saving")
         snapshot("5-saved")
         app.buttons["Done"].tap()
 
@@ -114,6 +122,8 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Last backup: '")).firstMatch.exists)
         XCTAssertTrue(app.staticTexts["Locks after 1 minute away."].exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Before you remove it, check that your backup file is up to date'")).firstMatch.exists,
+                      "DM29: the persistent passcode note")
         snapshot("2c-settings")
         app.buttons["Licences"].tap()
         XCTAssertTrue(app.staticTexts["Rust libraries"].waitForExistence(timeout: 10) || app.staticTexts["RUST LIBRARIES"].exists,
@@ -200,7 +210,10 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5), "nothing added: back where it started")
 
         // Delete all accounts and start over (DM14): typing "delete" turns the button on.
-        app.buttons["Delete all accounts and start over…"].tap()
+        // The last row, below the passcode note: scrolled to, as a person would.
+        let deleteAll = app.buttons["Delete all accounts and start over…"]
+        if !deleteAll.isHittable { app.collectionViews.firstMatch.swipeUp(); Thread.sleep(forTimeInterval: 1) }
+        deleteAll.tap()
         XCTAssertTrue(app.alerts["Delete your account from this iPhone?"].waitForExistence(timeout: 5))
         let delete = app.alerts.buttons["Delete all accounts"]
         XCTAssertFalse(delete.isEnabled)
