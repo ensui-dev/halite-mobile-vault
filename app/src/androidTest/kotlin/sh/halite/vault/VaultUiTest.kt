@@ -348,6 +348,23 @@ class VaultUiTest {
         waitForRow("GitHub, me@example.net")
     }
 
+    @Test fun aboutShowsTheVersionAndTheCoreAndALongPressCopiesBoth() {
+        twoAccounts()
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Settings").performClick()
+        val version = "Halite Vault ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+        val core = "Core ${BuildConfig.CORE_VERSION}"
+        compose.onNodeWithText(version).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(core).assertIsDisplayed()
+        compose.onNodeWithText(version).performTouchInput { longClick() }
+        waitFor("Copied")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assertEquals("$version · $core", compose.runOnIdle { pasteText(context) })
+        // Back to the core line after 2 s.
+        until { compose.onAllNodesWithText("Copied").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText(core).assertIsDisplayed()
+    }
+
     @Test fun hiddenCodesShowForTenSecondsAndATapStillCopies() {
         twoAccounts()
         compose.onNodeWithContentDescription("More options").performClick()

@@ -9,6 +9,17 @@ plugins {
     id("sh.halite.licences")
 }
 
+// The one version for Android and iOS: VERSION at the repo's root (xcconfig syntax, so Xcode
+// includes it as it is). Raised when Vault is tagged for a release; the build rises every release.
+val release: Map<String, String> = rootProject.file("VERSION").readLines()
+    .mapNotNull { Regex("""^\s*([A-Z_]+)\s*=\s*(\S+)\s*$""").find(it)?.destructured?.let { (k, v) -> k to v } }
+    .toMap()
+val appVersion = release["MARKETING_VERSION"]?.takeIf { Regex("""\d+\.\d+\.\d+""").matches(it) }
+    ?: error("VERSION: MARKETING_VERSION must be X.Y.Z")
+val appBuild = release["CURRENT_PROJECT_VERSION"]?.toIntOrNull()?.takeIf { it > 0 }
+    ?: error("VERSION: CURRENT_PROJECT_VERSION must be a whole number above 0")
+val core = providers.gradleProperty("coreVersion").orNull ?: "0.3.4"
+
 android {
     namespace = "sh.halite.vault"
     compileSdk = 36
@@ -20,8 +31,10 @@ android {
         // Android 11+: per-use authentication by biometrics or the device PIN (D29, D32).
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appBuild
+        versionName = appVersion
+        // Shown in Settings → About under the app's version.
+        buildConfigField("String", "CORE_VERSION", "\"$core\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -40,7 +53,6 @@ android {
 }
 
 dependencies {
-    val core = providers.gradleProperty("coreVersion").orNull ?: "0.3.4"
     implementation("sh.halite:halite-core-android:$core")
     // The suite's Compose theme, generated from the design tokens (published with the core).
     implementation("sh.halite:halite-ui-android:$core")

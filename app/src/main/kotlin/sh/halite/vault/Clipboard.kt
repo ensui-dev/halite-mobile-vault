@@ -16,3 +16,8 @@ fun copySensitive(context: Context, text: String) {
 /** The clipboard's text, if any (for the Paste button). */
 fun pasteText(context: Context): String? =
     context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+
+/** Copies text that isn't secret (the app's version, for a bug report). */
+fun copyPlain(context: Context, label: String, text: String) {
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
+}

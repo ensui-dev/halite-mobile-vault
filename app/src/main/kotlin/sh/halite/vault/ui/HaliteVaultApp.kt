@@ -67,6 +67,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -89,6 +90,9 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -1788,9 +1792,44 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
                 style = MaterialTheme.typography.titleSmall, // title.group
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
             )
+            // A long-press copies both lines for a bug report; no tap action (vault.md §8). "Copied"
+            // takes the core line's place for 2 s, which keeps its space (pattern 11).
+            val haptics = LocalHapticFeedback.current
+            var versionCopied by remember { mutableIntStateOf(0) }
+            val copyVersion = {
+                sh.halite.vault.copyPlain(context, "Version", sh.halite.vault.About.copied())
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) // haptic.selection (D18)
+                versionCopied++
+            }
+            if (versionCopied > 0) {
+                LaunchedEffect(versionCopied) {
+                    delay(COPIED_MS)
+                    versionCopied = 0
+                }
+                // TalkBack hears "Copied" once per copy.
+                key(versionCopied) {
+                    Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = "Copied" })
+                }
+            }
             ListItem(
-                headlineContent = { Text("Halite Vault ${sh.halite.vault.BuildConfig.VERSION_NAME}") },
-                modifier = Modifier.semantics(mergeDescendants = true) {},
+                headlineContent = { Text(sh.halite.vault.About.version()) },
+                supportingContent = {
+                    Box {
+                        Text(sh.halite.vault.About.core(), modifier = Modifier.alpha(if (versionCopied > 0) 0f else 1f))
+                        if (versionCopied > 0) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(HaliteIcons.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp), tint = Halite.colors.textDefault)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Copied", color = Halite.colors.textDefault)
+                            }
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .pointerInput(Unit) { detectTapGestures(onLongPress = { copyVersion() }) }
+                    .semantics(mergeDescendants = true) {
+                        onLongClick("Copy") { copyVersion(); true }
+                    },
             )
             ListItem(
                 headlineContent = { Text("Licences") },
