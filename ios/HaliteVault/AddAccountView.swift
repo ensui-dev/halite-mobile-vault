@@ -5,6 +5,8 @@ import VaultModel
 /// Add account (vault.md §4): scan a QR code, paste a setup link, or enter a setup key.
 struct AddAccountView: View {
     let model: AppModel
+    /// Opened by the "Scan a QR code" quick action: straight to the scanner.
+    var startScanning = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.haliteColors) private var colors
     @Environment(\.haliteMode) private var mode
@@ -59,6 +61,7 @@ struct AddAccountView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
+        .onAppear { if startScanning && ScannerView.available { scanning = true } }
         .fullScreenCover(isPresented: $scanning) {
             ScannerView(model: model) { added in
                 scanning = false

@@ -20,6 +20,11 @@ struct AccountsView: View {
     /// vault.md §9: once, right after the first backup is saved, before the system's prompt.
     @State private var offeringReminders = false
     @State private var editing: AccountInfo?
+    /// The search field has the focus (the "Search accounts" quick action puts it there).
+    @FocusState private var searching: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    /// "Scan a QR code" quick action: Add opens straight on the scanner.
+    @State private var scanOnAdd = false
 
     var body: some View {
         // The list is its own view: it reads the codes, which change every second, so this view
@@ -28,6 +33,11 @@ struct AccountsView: View {
             AccountsList(model: model, query: $query, adding: $adding, backingUp: $backingUp, editing: $editing)
             .navigationTitle("Accounts")
             .searchable(text: $query, prompt: "Search")
+            .searchFocused($searching)
+            // vault.md §9: a quick action waits behind the lock, then happens here.
+            .task(id: QuickActionMoment(action: QuickActions.shared.pending, active: scenePhase == .active)) {
+                await takeQuickAction()
+            }
             .onChange(of: query) { _, q in model.search(q) }
             .toolbar {
                 Menu {
@@ -47,7 +57,9 @@ struct AccountsView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
             }
-            .sheet(isPresented: $adding, onDismiss: checkRequiredBackup) { AddAccountView(model: model) }
+            .sheet(isPresented: $adding, onDismiss: { scanOnAdd = false; checkRequiredBackup() }) {
+                AddAccountView(model: model, startScanning: scanOnAdd)
+            }
             .sheet(isPresented: $backingUp) { BackupView(model: model, required: false) { backingUp = false } }
             .fullScreenCover(isPresented: $requiredBackup, onDismiss: offerReminders) {
                 BackupView(model: model, required: true) { requiredBackup = false }
@@ -88,6 +100,25 @@ struct AccountsView: View {
         Task {
             let status = await ReminderNotifications.status()
             if status == .notDetermined && model.shouldOfferReminders(granted: false) { offeringReminders = true }
+        }
+    }
+
+    /// Only once the app is active: right after the unlock prompt it's inactive for a moment,
+    /// and focus set then is dropped.
+    private func takeQuickAction() async {
+        guard scenePhase == .active, !requiredBackup, QuickActions.shared.pending != nil else { return }
+        // Focus set in the same pass that shows Accounts is dropped, so wait until it's on screen.
+        // Taking the action ends this task (its id changes), so take it only after the wait.
+        do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+        guard let action = QuickActions.shared.take() else { return }
+        path = NavigationPath()
+        editing = nil
+        switch action {
+        case .scan:
+            scanOnAdd = true
+            adding = true
+        case .search:
+            searching = true
         }
     }
 
