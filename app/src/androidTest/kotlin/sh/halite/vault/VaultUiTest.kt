@@ -88,6 +88,8 @@ class VaultUiTest {
         // would cover the app under test, so the camera is allowed up front.
         InstrumentationRegistry.getInstrumentation().uiAutomation
             .grantRuntimePermission(InstrumentationRegistry.getInstrumentation().targetContext.packageName, android.Manifest.permission.CAMERA)
+        // Display settings persist on the phone: every test starts with codes shown.
+        sh.halite.vault.ui.AppPrefs(InstrumentationRegistry.getInstrumentation().targetContext).changeHideCodes(false)
         val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.resolve("ui-test-${System.nanoTime()}")
         val model = AppModel(CoreStore(dir.resolve("vault").path), SoftwareGuard(), { cipher, _, _ -> cipher }, Dispatchers.IO)
         host = TestHost(model)
@@ -261,6 +263,38 @@ class VaultUiTest {
         compose.onNodeWithText("Delete Forge").performClick()
         until { rows("Forge, ops@example.net").isEmpty() }
         waitForRow("GitHub, me@example.net")
+    }
+
+    @Test fun hiddenCodesShowForTenSecondsAndATapStillCopies() {
+        twoAccounts()
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Hide codes").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitForRow("GitHub, me@example.net, code hidden")
+        compose.onRoot().tryPerformAccessibilityChecks()
+        val hiddenRow = compose.onNodeWithContentDescription("GitHub, me@example.net, code hidden")
+        assertEquals(
+            listOf("Copy code", "Show code", "Edit", "Delete"),
+            hiddenRow.fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions)?.map { it.label },
+        )
+
+        // A tap copies without showing.
+        hiddenRow.performClick()
+        until { compose.onAllNodesWithContentDescription("Copied").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, rows("GitHub, me@example.net, code hidden").size)
+
+        // [Show] shows that code only; [Hide] hides it early.
+        compose.onNodeWithContentDescription("Show code for GitHub").performClick()
+        until { rows("GitHub, me@example.net, code hidden").isEmpty() && rows("GitHub, me@example.net, code").isNotEmpty() }
+        waitForRow("Forge, ops@example.net, code hidden")
+        compose.onNodeWithContentDescription("Hide code for GitHub").performClick()
+        waitForRow("GitHub, me@example.net, code hidden")
+
+        // Shown, it hides again by itself after 10 s.
+        compose.onNodeWithContentDescription("Show code for GitHub").performClick()
+        until { rows("GitHub, me@example.net, code hidden").isEmpty() && rows("GitHub, me@example.net, code").isNotEmpty() }
+        compose.waitUntil(15_000) { rows("GitHub, me@example.net, code hidden").isNotEmpty() }
     }
 
     @Test fun theFirstBackupsOnlyWayOutDeletesTheAccount() {
