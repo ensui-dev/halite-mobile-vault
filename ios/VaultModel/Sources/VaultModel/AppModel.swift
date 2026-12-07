@@ -298,7 +298,8 @@ public final class AppModel {
     public func addLink(_ link: Data) -> String? {
         var link = link
         defer { link.resetBytes(in: 0..<link.count) }
-        guard let v = vault else { return "Halite Vault is locked." }
+        // Locked under the sheet: nothing happens; the lock screen is up (§1).
+        guard let v = vault else { return nil }
         do {
             let id = try v.addLink(link)
             refresh()
@@ -334,7 +335,7 @@ public final class AppModel {
 
     /// The required first backup's only way out (DM12): deletes the accounts it would back up.
     public func deleteUnbackedUp() -> String? {
-        guard let v = vault else { return "Halite Vault is locked." }
+        guard let v = vault else { return nil }
         return attempt {
             if try v.backupNeed() == .first { for a in try v.accounts(query: "") { try v.remove(id: a.id) } }
         }
@@ -371,7 +372,7 @@ public final class AppModel {
 
     /// An encrypted backup (Argon2id, off the main actor).
     public func backup(passphrase: Data) async throws -> Data {
-        guard let v = vault else { throw ModelError.message("Halite Vault is locked.") }
+        guard let v = vault else { throw ModelError.locked }
         let sv = SendableVault(v)
         return try await Task.detached {
             var p = passphrase
@@ -427,7 +428,7 @@ public final class AppModel {
 
     /// Restoring from Settings (DM13), after `readBackup`: adds the accounts that aren't here yet.
     public func mergeRestored() async throws -> Merged {
-        guard let v = vault else { throw ModelError.message("Halite Vault is locked.") }
+        guard let v = vault else { throw ModelError.locked }
         let before = Set(try v.accounts(query: "").map(\.id))
         let s = SendableStore(store), sv = SendableVault(v)
         let merged = try await Task.detached { try s.store.mergeRestored(into: sv.vault) }.value
@@ -439,7 +440,7 @@ public final class AppModel {
     /// Check backup file (§7a), after `readBackup`: how the backup compares with this phone.
     /// Nothing here changes.
     public func checkRestored() async throws -> BackupCheck {
-        guard let v = vault else { throw ModelError.message("Halite Vault is locked.") }
+        guard let v = vault else { throw ModelError.locked }
         let s = SendableStore(store), sv = SendableVault(v)
         return try await Task.detached { try s.store.checkRestored(against: sv.vault) }.value
     }

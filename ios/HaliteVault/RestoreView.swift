@@ -151,6 +151,8 @@ struct RestoreView: View {
                     tried = true
                     await model.restore()
                 }
+            } catch ModelError.locked {
+                // The lock screen is up: nothing to say.
             } catch {
                 self.error = describe(error)
             }

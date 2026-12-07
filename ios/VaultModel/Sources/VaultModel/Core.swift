@@ -207,7 +207,13 @@ public enum VaultFolder {
 /// An error whose text is shown as is.
 public enum ModelError: Error, LocalizedError, Equatable {
     case message(String)
+    /// The vault locked under an action. Never shown (vault.md §1: never a "Halite Vault is
+    /// locked." message): the lock screen is already up, and the action is simply dropped.
+    case locked
     public var errorDescription: String? {
-        switch self { case .message(let m): m }
+        switch self {
+        case .message(let m): m
+        case .locked: nil
+        }
     }
 }
