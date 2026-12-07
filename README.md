@@ -24,6 +24,28 @@ when built locally: in halite-core-mobile, `scripts/build-android.sh --release`,
 and build this app with `-PcoreVersion=0.0.0-dev`.
 Needs the Android SDK (`ANDROID_HOME`) and a JDK.
 
+## Before a release
+
+The release build is minified by R8, and wrong keep rules only show when the app runs; the UI
+tests above run the unminified debug build. So before tagging a release, run the release check
+on a phone:
+
+```sh
+scripts/release-check.sh
+```
+
+- It builds the app with the release build's R8 pass and rules (the `minified` build type,
+  signed with the debug key) and drives it from outside with UI Automator (`releasecheck/`):
+  setup, an account by setup key, the first backup through the file picker, an account by
+  setup link and its code (checked against an independent TOTP), lock and unlock.
+- The phone: Android 11 or later, USB debugging on, a screen lock set, unlocked and awake.
+- Setup and unlock need the screen lock: when the phone asks to confirm it's you (twice), enter
+  its PIN on the phone. The PIN is never passed in.
+- It clears Halite Vault's data on the phone before and after, deletes the backup file it
+  saved, and uninstalls itself and the app at the end.
+- A failure that says the app isn't running is usually R8: see `adb logcat -b crash`, and fix
+  the keep rules in `app/proguard-rules.pro`.
+
 ## AI usage
 
 Halite is built with AI assistance, and every change is reviewed by a person before it is merged. See [AI_USAGE.md](AI_USAGE.md).

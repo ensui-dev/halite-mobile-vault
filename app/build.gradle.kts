@@ -43,6 +43,16 @@ android {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // The release build's R8 pass and rules, signed with the debug key so it installs next
+        // to nothing secret: what :releasecheck drives before a release (README). Keep rules
+        // only fail at runtime; the release build once crashed at launch.
+        create("minified") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            matchingFallbacks += listOf("release")
+        }
     }
 
     buildFeatures {
