@@ -1,6 +1,6 @@
 package sh.halite.vault.ui
 
-import dev.ensui.halite.ui.HaliteMotion
+import sh.halite.ui.HaliteMotion
 import android.provider.Settings
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.material3.ListItemDefaults
@@ -45,13 +45,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SegmentedButton
-import dev.ensui.halite.ui.HaliteIcons
+import sh.halite.ui.HaliteIcons
 import sh.halite.vault.Countdown
 import sh.halite.vault.SetupKey
-import dev.ensui.halite.ui.licences.HaliteLicences
-import dev.ensui.halite.ui.licences.LicenceText
-import dev.ensui.halite.ui.licences.LicencesList
-import dev.ensui.halite.ui.licences.Notices
+import sh.halite.ui.licences.HaliteLicences
+import sh.halite.ui.licences.LicenceText
+import sh.halite.ui.licences.LicencesList
+import sh.halite.ui.licences.Notices
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
@@ -102,14 +102,14 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import sh.halite.vault.VaultHost
-import dev.ensui.halite.ui.Halite
-import dev.ensui.halite.ui.HaliteApp
-import dev.ensui.halite.ui.HaliteTheme
+import sh.halite.ui.Halite
+import sh.halite.ui.HaliteApp
+import sh.halite.ui.HaliteTheme
 import sh.halite.vault.Phase
 import sh.halite.vault.copySensitive
 import sh.halite.vault.pasteText
-import dev.ensui.halite.core.AccountInfo
-import dev.ensui.halite.core.BackupNeed
+import sh.halite.core.AccountInfo
+import sh.halite.core.BackupNeed
 import java.time.LocalDate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1117,7 +1117,7 @@ private fun rememberNotices(): Notices? {
 /** Settings → About → Licences (vault.md): grouped by kind, each row "name · licence". */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LicencesScreen(onOpen: (dev.ensui.halite.ui.licences.NoticeGroup) -> Unit, onBack: () -> Unit) {
+private fun LicencesScreen(onOpen: (sh.halite.ui.licences.NoticeGroup) -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val notices = rememberNotices()
     Scaffold(topBar = {

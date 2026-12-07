@@ -1,8 +1,8 @@
 package sh.halite.vault
 
-import dev.ensui.halite.core.AccountInfo
-import dev.ensui.halite.core.BackupNeed
-import dev.ensui.halite.core.CodeInfo
+import sh.halite.core.AccountInfo
+import sh.halite.core.BackupNeed
+import sh.halite.core.CodeInfo
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -56,7 +56,7 @@ class AppModelTest {
             val text = String(link)
             require(text.startsWith("otpauth://")) { "not a link" }
             val id = items.size.toLong() + 1
-            items += AccountInfo(id.toULong(), "GitHub", "me", "GitHub")
+            items += AccountInfo(id.toULong(), "GitHub", "me", "GitHub", website = "", websiteDisplay = "")
             pending = true
             return id
         }

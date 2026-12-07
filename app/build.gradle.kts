@@ -6,7 +6,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     // The open-source notices for the Java and Kotlin libraries this app ships (the core's own
     // tool): assets/halite/licences-android.json, shown in Settings → About → Licences.
-    id("dev.ensui.halite.licences")
+    id("sh.halite.licences")
 }
 
 android {
@@ -40,10 +40,10 @@ android {
 }
 
 dependencies {
-    val core = providers.gradleProperty("coreVersion").orNull ?: "0.2.0"
-    implementation("dev.ensui.halite:halite-core-android:$core")
+    val core = providers.gradleProperty("coreVersion").orNull ?: "0.3.0"
+    implementation("sh.halite:halite-core-android:$core")
     // The suite's Compose theme, generated from the design tokens (published with the core).
-    implementation("dev.ensui.halite:halite-ui-android:$core")
+    implementation("sh.halite:halite-ui-android:$core")
 
     implementation(platform("androidx.compose:compose-bom:2025.06.00"))
     implementation("androidx.compose.ui:ui")

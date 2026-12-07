@@ -8,10 +8,6 @@ on:
 
 permissions:
   contents: read
-  # The core's AARs and its Gradle plugin come from halite-mobile-core's GitHub Packages
-  # (decision D58). The core's packages must grant this repository read access
-  # (package settings → Manage Actions access).
-  packages: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -29,8 +25,12 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" > /dev/null
       - name: Unit tests, lint, and the debug and release builds
         env:
-          HALITE_PACKAGES_USER: ${{ github.actor }}
-          HALITE_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The core's AARs and its Gradle plugin come from halite-mobile-core's GitHub Packages
+          # (decision D58). Maven packages can't grant other repositories access (their access
+          # is halite-mobile-core's own), so this workflow's token can't read them: the
+          # HALITE_PACKAGES_TOKEN secret is the owner's classic token with read:packages only.
+          HALITE_PACKAGES_USER: ${{ github.repository_owner }}
+          HALITE_PACKAGES_TOKEN: ${{ secrets.HALITE_PACKAGES_TOKEN }}
         run: |
           # The JDK the app is built with locally (Gradle 9, AGP 9).
           export JAVA_HOME="$JAVA_HOME_21_X64"
