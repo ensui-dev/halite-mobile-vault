@@ -174,7 +174,9 @@ class AppModelTest {
         assertEquals("1 account on this phone isn't in it.", Checked(11, 12, 1).detail)
         assertEquals("It has 12 accounts. There are none on this phone to compare with.", Checked(12, 0, 0).detail)
         assertEquals("It has 1 account. There are none on this phone to compare with.", Checked(1, 0, 0).detail)
-        assertEquals("This backup has no accounts.", Checked(0, 3, 3).detail)
+        assertEquals("This backup has no accounts.", Checked(0, 0, 0).detail)
+        assertEquals("This backup has no accounts. The 12 accounts on this phone aren't in it.", Checked(0, 12, 12).detail)
+        assertEquals("This backup has no accounts. The account on this phone isn't in it.", Checked(0, 1, 1).detail)
     }
 
     @Test fun startingOverGoesStraightToSetup() = runTest {
