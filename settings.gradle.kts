@@ -6,7 +6,7 @@ pluginManagement {
         // The core's Gradle plugin sh.halite.licences, published with its AARs.
         maven {
             name = "HaliteCore"
-            url = uri("https://maven.pkg.github.com/ensui-dev/halite-mobile-core")
+            url = uri("https://maven.pkg.github.com/ensui-dev/halite-core-mobile")
             credentials {
                 username = System.getenv("HALITE_PACKAGES_USER") ?: "token"
                 password = System.getenv("HALITE_PACKAGES_TOKEN") ?: ""
@@ -28,7 +28,7 @@ dependencyResolutionManagement {
         // The Halite mobile core (decision D58): GitHub Packages, with a read-only token.
         maven {
             name = "HaliteCore"
-            url = uri("https://maven.pkg.github.com/ensui-dev/halite-mobile-core")
+            url = uri("https://maven.pkg.github.com/ensui-dev/halite-core-mobile")
             credentials {
                 username = System.getenv("HALITE_PACKAGES_USER") ?: "token"
                 password = System.getenv("HALITE_PACKAGES_TOKEN") ?: ""
@@ -39,5 +39,5 @@ dependencyResolutionManagement {
         mavenLocal { content { includeGroup("sh.halite") } }
     }
 }
-rootProject.name = "halite-mobile-vault"
+rootProject.name = "halite-vault-mobile"
 include(":app")

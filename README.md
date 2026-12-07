@@ -5,7 +5,7 @@ its own, offline: no account, no server, no internet permission.
 
 **Status: N1 (Android, M1 parity), in progress.** Native: Jetpack Compose on Android
 (this repository), SwiftUI on iOS later. The vault, codes, backups and QR decoding come
-from the shared Rust core (`sh.halite:halite-core-android`, from halite-mobile-core).
+from the shared Rust core (`sh.halite:halite-core-android`, from halite-core-mobile).
 
 ```sh
 ./gradlew :app:testDebugUnitTest   # the app's logic, with fakes
@@ -19,7 +19,7 @@ on every pull request.
 
 The core (its AARs and the Gradle plugin `sh.halite.licences`) comes from GitHub
 Packages (`HALITE_PACKAGES_USER` / `HALITE_PACKAGES_TOKEN`, a read-only token), or from `~/.m2`
-when built locally: in halite-mobile-core, `scripts/build-android.sh --release`, then
+when built locally: in halite-core-mobile, `scripts/build-android.sh --release`, then
 `publishReleasePublicationToMavenLocal` for the two AARs and `:halite-licences-gradle:publishToMavenLocal`,
 and build this app with `-PcoreVersion=0.0.0-dev`.
 Needs the Android SDK (`ANDROID_HOME`) and a JDK.
