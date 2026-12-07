@@ -121,6 +121,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import dev.ensui.halite.core.CodeInfo
 import kotlin.math.roundToInt
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
 import dev.ensui.halite.core.BackupNeed
 import java.time.LocalDate
 import kotlinx.coroutines.delay
@@ -455,6 +460,10 @@ private fun Unlocked(vm: VaultHost) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
 
+    // Search lives in the top bar (vault.md §3): its action turns the bar into the field; Back
+    // or the arrow closes it and clears the query. Kept across Edit and back, like the query.
+    var searching by rememberSaveable { mutableStateOf(false) }
+
     // The reminder was tapped: straight to the backup screen.
     LaunchedEffect(Unit) { if (vm.takeOpenBackup()) route = Route.BACKUP }
 
@@ -507,15 +516,56 @@ private fun Unlocked(vm: VaultHost) {
     val secondsLeft = state.codes.values.firstOrNull { it.period.toInt() == period }?.secondsLeft?.toInt() ?: period
     val ending = secondsLeft <= sh.halite.vault.NEXT_CODE_SECONDS
 
+    var overflow by remember { mutableStateOf(false) }
+    val closeSearch = {
+        searching = false
+        vm.model.search("")
+    }
+    BackHandler(enabled = searching, onBack = closeSearch)
+    // The last account deleted while searching: nothing left to search.
+    LaunchedEffect(state.accountCount) { if (state.accountCount == 0 && searching) closeSearch() }
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { ScreenTitle("Accounts") },
-                actions = {
-                    IconButton(onClick = { vm.model.lock() }) { Icon(HaliteIcons.Lock, "Lock") }
-                    IconButton(onClick = { route = Route.SETTINGS }) { Icon(HaliteIcons.GearSix, "Settings") }
-                },
-            )
+            if (searching) {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                TopAppBar(
+                    navigationIcon = { IconButton(onClick = closeSearch) { Icon(HaliteIcons.ArrowLeft, "Close search") } },
+                    title = {
+                        TextField(
+                            value = state.query,
+                            onValueChange = { vm.model.search(it) },
+                            placeholder = { Text("Search accounts") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                                unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                            ),
+                            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                        )
+                    },
+                )
+            } else {
+                TopAppBar(
+                    title = { ScreenTitle("Accounts") },
+                    actions = {
+                        if (state.accountCount > 0) {
+                            IconButton(onClick = { searching = true }) { Icon(AppIcons.MagnifyingGlass, "Search accounts") }
+                        }
+                        Box {
+                            IconButton(onClick = { overflow = true }) { Icon(AppIcons.DotsThreeVertical, "More options") }
+                            DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
+                                DropdownMenuItem(text = { Text("Lock now") }, onClick = { overflow = false; vm.model.lock() })
+                                DropdownMenuItem(text = { Text("Settings") }, onClick = { overflow = false; route = Route.SETTINGS })
+                            }
+                        }
+                    },
+                )
+            }
         },
         floatingActionButton = {
             // One primary action per view: with no accounts, the empty state's button is it (DM15).
@@ -575,13 +625,6 @@ private fun Unlocked(vm: VaultHost) {
                 }
                 return@Column
             }
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = { vm.model.search(it) },
-                label = { Text("Search accounts") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            )
             // vault.md §3, search with no results.
             if (state.accounts.isEmpty() && state.query.isNotBlank()) {
                 Column(

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onFirst
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -177,15 +178,23 @@ class VaultUiTest {
         addButton().performClick()
         waitFor("1 account isn't in your backup yet.")
 
-        compose.onNodeWithText("Search accounts").performTextInput("forge")
+        // Search is the top bar's action (vault.md §3); the bar becomes the field.
+        compose.onNodeWithContentDescription("Search accounts").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("forge")
         compose.waitUntil(5_000) { rows("GitHub, me@example.net").isEmpty() }
         // No results: said, with a way back (vault.md §3).
-        compose.onNodeWithText("Search accounts").performTextReplacement("gitlab")
+        compose.onNode(hasSetTextAction()).performTextReplacement("gitlab")
         waitFor("No accounts match “gitlab”.")
         compose.onRoot().tryPerformAccessibilityChecks()
         compose.onNodeWithText("Clear search").performClick()
         waitForRow("GitHub, me@example.net")
         waitForRow("Forge, ops@example.net")
+        // Back closes search and clears it.
+        compose.onNode(hasSetTextAction()).performTextReplacement("forge")
+        compose.waitUntil(5_000) { rows("GitHub, me@example.net").isEmpty() }
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitForRow("GitHub, me@example.net")
+        compose.onNodeWithContentDescription("Search accounts").assertIsDisplayed()
 
         // Tapping a row copies its code; the row says so for 2 s, then shows its account again.
         compose.onNodeWithContentDescription("Forge, ops@example.net, code", substring = true).performClick()
@@ -205,7 +214,9 @@ class VaultUiTest {
         waitForRow("GitHub Work")
         compose.onRoot().tryPerformAccessibilityChecks()
 
-        compose.onNodeWithContentDescription("Lock").performClick()
+        // Lock now and Settings are in the ⋮ menu.
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Lock now").performClick()
         // The locked screen asks at once; the stand-in prompt confirms, so it opens again.
         waitForRow("GitHub Work")
         assertEquals(Phase.UNLOCKED, host.model.state.value.phase)
@@ -268,7 +279,8 @@ class VaultUiTest {
         compose.onNodeWithText("Delete GitHub instead").performClick()
         compose.onNodeWithText("Delete GitHub").performClick()
         waitFor("No accounts yet")
-        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Settings").performClick()
         // At the end of Settings, below the fold on a small screen.
         compose.onNodeWithText("Delete all accounts and start over…").performScrollTo().performClick()
         waitFor("Type “delete” to confirm", substring = true)
