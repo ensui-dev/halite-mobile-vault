@@ -22,6 +22,12 @@ final class AppStoreScreenshots: XCTestCase {
     /// Frame 4's made-up passphrase.
     private static let passphrase = "harbour lantern velvet pine 42"
 
+    /// The backup's file name today (Backup.fileName: the phone's calendar day, not the demo clock).
+    private static var backupName: String {
+        let d = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        return String(format: "halite-backup-%04d-%02d-%02d", d.year!, d.month!, d.day!)
+    }
+
     /// 1 800 000 012 s: 12 s into a 30 s period, so codes change in 18 s (not the last 5 s).
     private static let clock: TimeInterval = 1_800_000_012
 
@@ -57,7 +63,7 @@ final class AppStoreScreenshots: XCTestCase {
         settle()
         shot("1-accounts")
 
-        // 3. Add account (the simulator has no camera, so no scanner): a made-up link in the field,
+        // 4. Add account (the simulator has no camera, so no scanner): a made-up link in the field,
         // so [Add] is on.
         app.buttons["Add account"].firstMatch.tap()
         let link = app.textFields["otpauth://…"]
@@ -67,10 +73,10 @@ final class AppStoreScreenshots: XCTestCase {
         XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 2), "the keyboard is away")
         XCTAssertTrue(app.buttons["Add"].isEnabled)
         settle()
-        shot("3-add")
+        shot("4-add")
         app.buttons["Cancel"].tap()
 
-        // 4. Back up: both passphrases in, acknowledged, Save to a file on.
+        // 3. Back up: both passphrases in, acknowledged, Save to a file on.
         app.navigationBars["Accounts"].buttons["More"].tap()
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
@@ -94,12 +100,46 @@ final class AppStoreScreenshots: XCTestCase {
         XCTAssertEqual(saved.value as? String, "1")
         XCTAssertTrue(app.buttons["Save to a file"].isEnabled)
         settle()
-        shot("4-backup")
-        app.buttons["Cancel"].tap()
+        shot("3-backup")
+
+        // 5. Check backup file: the backup saved for real (to Files, today's name, replacing one
+        // left by an earlier run), then opened again from Settings with its passphrase.
+        app.buttons["Save to a file"].tap()
+        let panelSave = app.buttons["Save"].firstMatch
+        XCTAssertTrue(panelSave.waitForExistence(timeout: 30), "the save panel opens")
+        panelSave.tap()
+        let replace = app.buttons["Replace"].firstMatch
+        if replace.waitForExistence(timeout: 3) { replace.tap() }
+        XCTAssertTrue(app.staticTexts["Backup saved"].waitForExistence(timeout: 15))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        let check = app.buttons["Check backup file"]
+        for _ in 0..<4 where !check.isHittable { app.swipeUp() }
+        check.tap()
+        XCTAssertTrue(app.navigationBars["Check backup file"].waitForExistence(timeout: 5))
+        app.buttons["Choose backup file"].tap()
+        let file = app.cells.containing(NSPredicate(format: "label BEGINSWITH %@", Self.backupName)).firstMatch
+        if !file.waitForExistence(timeout: 10) {
+            app.buttons["Browse"].firstMatch.tap()
+            if app.cells["On My iPhone"].waitForExistence(timeout: 5) { app.cells["On My iPhone"].tap() }
+        }
+        XCTAssertTrue(file.waitForExistence(timeout: 10), "the saved backup is in Files")
+        file.tap()
+        let checkPass = app.secureTextFields["Passphrase"]
+        XCTAssertTrue(checkPass.waitForExistence(timeout: 5))
+        checkPass.tap()
+        checkPass.typeText(Self.passphrase + "\n")
+        app.buttons["Check"].tap()
+        XCTAssertTrue(app.staticTexts["This backup opens with that passphrase."].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["It has all \(Self.shown.count) accounts on this iPhone."].exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "the keyboard is away")
+        settle()
+        shot("5-check")
+        app.buttons["Done"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         app.navigationBars["Settings"].buttons.element(boundBy: 0).tap() // back to Accounts
 
-        // 5. Locked (the demo key never opens again, so the screen stays).
+        // 2. Locked (the demo key never opens again, so the screen stays).
         XCTAssertTrue(app.navigationBars["Accounts"].waitForExistence(timeout: 5))
         app.navigationBars["Accounts"].buttons["More"].tap()
         app.buttons["Lock now"].tap()
@@ -107,7 +147,7 @@ final class AppStoreScreenshots: XCTestCase {
         XCTAssertTrue(app.staticTexts["Unlock with Face ID or your passcode."].exists, "Face ID enrolled")
         XCTAssertTrue(app.buttons["Unlock"].waitForExistence(timeout: 5), "past the prompt, [Unlock] showing")
         settle()
-        shot("5-locked")
+        shot("2-locked")
     }
 
     /// Lets animations finish (sheet slides, the keyboard) before a frame.

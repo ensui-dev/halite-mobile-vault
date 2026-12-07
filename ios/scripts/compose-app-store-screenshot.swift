@@ -1,23 +1,24 @@
 // Composes one App Store screenshot from a simulator capture (vault.md §12):
-//   swift compose-app-store-screenshot.swift <capture.png> <caption> <display-mask.pdf> <out.png>
+//   swift compose-app-store-screenshot.swift <capture.png> <caption> <display-mask.pdf> <out.png> light|dark
 // The canvas is the capture's size: 1320 × 2868 (6.9") or 1206 × 2622 (6.3"). At 6.9": canvas in
-// surface.sunken (light); the capture scaled to 82 % (1082 × 2352), centred, its bottom on the
+// surface.sunken; the capture scaled to 82 % (1082 × 2352), centred, its bottom on the
 // canvas's bottom edge, its top corners cut to the display's own shape (the simulator's framebuffer
 // mask, scaled with it), with a 2 px border.subtle outline. The caption above it: SF Pro Display
 // Semibold 88/104 px, text.default, centred, at most 2 lines in 1120 px, starting 160 px from the
 // top. At 6.3" every size and offset scales by 1206 / 1320 (the outline stays 2 px). No frame,
-// accents or badges. Colours are HaliteUI's Vault light
-// tokens. macOS only (CoreText draws the system font, SF Pro Display at this size).
+// accents or badges. Colours are HaliteUI's Vault tokens for the appearance given (the captures'
+// own: surface.sunken, border.subtle, text.default). macOS only (CoreText draws the system font, SF Pro Display at this size).
 import AppKit
 import CoreText
 import Foundation
 
 let args = CommandLine.arguments
-guard args.count == 5 else {
-    FileHandle.standardError.write("usage: compose-app-store-screenshot.swift <capture.png> <caption> <mask.pdf> <out.png>\n".data(using: .utf8)!)
+guard args.count == 6, ["light", "dark"].contains(args[5]) else {
+    FileHandle.standardError.write("usage: compose-app-store-screenshot.swift <capture.png> <caption> <mask.pdf> <out.png> light|dark\n".data(using: .utf8)!)
     exit(2)
 }
 let (capturePath, caption, maskPath, outPath) = (args[1], args[2], args[3], args[4])
+let dark = args[5] == "dark"
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write("\(message)\n".data(using: .utf8)!)
@@ -27,10 +28,10 @@ func rgb(_ r: Int, _ g: Int, _ b: Int) -> CGColor {
     CGColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
 }
 
-// HaliteUI, Vault, light.
-let surfaceSunken = rgb(0xEF, 0xF3, 0xF4)
-let borderSubtle = rgb(0xD7, 0xDC, 0xDD)
-let textDefault = rgb(0x14, 0x20, 0x23)
+// HaliteUI, Vault, in the captures' appearance.
+let surfaceSunken = dark ? rgb(0x07, 0x0E, 0x0F) : rgb(0xEF, 0xF3, 0xF4)
+let borderSubtle = dark ? rgb(0x2A, 0x32, 0x34) : rgb(0xD7, 0xDC, 0xDD)
+let textDefault = dark ? rgb(0xE4, 0xEB, 0xED) : rgb(0x14, 0x20, 0x23)
 
 
 guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: capturePath) as CFURL, nil),
