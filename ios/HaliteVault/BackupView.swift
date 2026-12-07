@@ -46,8 +46,7 @@ struct BackupView: View {
             case .success(let url):
                 left(.saved(name: url.lastPathComponent, accounts: model.accountCount))
             case .failure(let e):
-                saveFailed = true
-                error = backupFailure(e.localizedDescription)
+                failed(e.localizedDescription)
             }
         }
         // Cancelled or done: the encrypted bytes don't stay around.
@@ -111,26 +110,29 @@ struct BackupView: View {
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets())
         }
-        .alert(deleteTitle, isPresented: $confirmingDelete) {
-            Button(only.map { "Delete \($0.title)" } ?? "Delete accounts", role: .destructive) {
+        .alert(deleteCopy.alert.title, isPresented: $confirmingDelete) {
+            Button(deleteCopy.alert.button, role: .destructive) {
                 if let e = model.deleteUnbackedUp() { error = e } else { done() }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("You'll need the service's setup link or QR code again to add it back.")
+            Text(deleteCopy.alert.message)
         }
     }
 
-    /// The account the first backup is for, when there's one (the usual case).
-    private var only: AccountInfo? { model.accounts.count == 1 ? model.accounts.first : nil }
-
-    /// DM12: the button names the service (glossary D11: Halite Vault entries are deleted).
-    private var deleteLabel: String { only.map { "Delete \($0.title) instead" } ?? "Delete these accounts instead" }
-
-    private var deleteTitle: String {
-        guard let a = only else { return "Delete these accounts?" }
-        return a.issuer.isEmpty ? "Delete \(a.title)?" : "Delete \(a.title) (\(a.account))?"
+    /// DM12: the way out names the service (glossary D11: Halite Vault entries are deleted); with
+    /// several accounts, the plural (§6). All of them: the first backup has none in a backup yet.
+    private var deleteCopy: (label: String, alert: ConfirmationCopy) {
+        let all = model.allAccounts()
+        guard all.count == 1, let a = all.first else { return Backup.deleteInstead(titles: all.map(\.title)) }
+        let name = confirmationName(title: a.title, account: a.account, hasService: !a.issuer.isEmpty)
+        return ("Delete \(a.title) instead",
+                ConfirmationCopy(title: "Delete \(name)?",
+                                 message: "You'll need the service's setup link or QR code again to add it back.",
+                                 button: "Delete \(a.title)"))
     }
+
+    private var deleteLabel: String { deleteCopy.label }
 
     /// Encrypts (Argon2id, off the main thread), then hands the file on.
     private func make(then: @escaping (Data) -> Void) {
@@ -146,7 +148,7 @@ struct BackupView: View {
                 then(file)
             } catch {
                 working = false
-                self.error = backupFailure(describe(error))
+                failed(describe(error))
             }
         }
     }
@@ -164,19 +166,26 @@ struct BackupView: View {
             url = try ShareFolder.file(named: name)
             try file.write(to: url, options: [.atomic, .completeFileProtection])
         } catch {
-            self.error = backupFailure(error.localizedDescription)
+            failed(error.localizedDescription)
             return
         }
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         sheet.completionWithItemsHandler = { _, completed, _, activityError in
             try? FileManager.default.removeItem(at: url)
             if let activityError {
-                error = backupFailure(activityError.localizedDescription)
+                failed(activityError.localizedDescription)
             } else if completed {
                 left(.shared)
             }
         }
         present(sheet)
+    }
+
+    /// Encrypting, saving or sharing failed: "Couldn't save the backup: <reason>." and [Try again]
+    /// (§6), whichever step it was.
+    private func failed(_ reason: String) {
+        saveFailed = true
+        error = backupFailure(reason)
     }
 
     /// The backup left the app: the vault records it, and the passphrase is forgotten.

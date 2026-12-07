@@ -95,10 +95,29 @@ final class BackupFormTests: XCTestCase {
         XCTAssertEqual(day("en_US"), "December 7, 2026")
     }
 
+    func testFirstBackupWayOutForSeveralAccounts() {
+        let two = Backup.deleteInstead(titles: ["GitHub", "Proton"])
+        XCTAssertEqual(two.label, "Delete these 2 accounts instead")
+        XCTAssertEqual(two.alert, ConfirmationCopy(title: "Delete these 2 accounts?",
+            message: "GitHub and Proton. You'll need each service's setup link or QR code again to add them back.",
+            button: "Delete 2 accounts"))
+        XCTAssertTrue(Backup.deleteInstead(titles: ["GitHub", "Proton", "Mastodon"]).alert.message
+            .hasPrefix("GitHub, Proton and Mastodon. "))
+        XCTAssertTrue(Backup.deleteInstead(titles: ["GitHub", "Proton", "Mastodon", "Bank", "Mail"]).alert.message
+            .hasPrefix("GitHub, Proton, Mastodon and 2 more. "))
+    }
+
     func testDeleteAllWording() {
-        XCTAssertEqual(DeleteAll.title(count: 12), "Delete all 12 accounts from this iPhone?")
-        XCTAssertEqual(DeleteAll.title(count: 1), "Delete your account from this iPhone?")
-        XCTAssertEqual(DeleteAll.title(count: nil), "Delete all accounts from this iPhone?")
+        let them = "Only a backup file can bring them back. Type “delete” to confirm."
+        XCTAssertEqual(DeleteAll.copy(count: 12, only: nil),
+                       ConfirmationCopy(title: "Delete all 12 accounts from this iPhone?", message: them, button: "Delete all accounts"))
+        XCTAssertEqual(DeleteAll.copy(count: 1, only: confirmationName(title: "GitHub", account: "you@example.net", hasService: true)),
+                       ConfirmationCopy(title: "Delete GitHub (you@example.net) from this iPhone?",
+                                        message: "Only a backup file can bring it back. Type “delete” to confirm.",
+                                        button: "Delete account"))
+        XCTAssertEqual(DeleteAll.copy(count: nil, only: nil),
+                       ConfirmationCopy(title: "Delete all accounts from this iPhone?", message: them, button: "Delete all accounts"))
+        XCTAssertEqual(confirmationName(title: "you@example.net", account: "you@example.net", hasService: false), "you@example.net")
         XCTAssertTrue(DeleteAll.confirmed(" Delete "))
         XCTAssertFalse(DeleteAll.confirmed("delet"))
     }

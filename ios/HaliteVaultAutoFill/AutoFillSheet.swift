@@ -50,31 +50,53 @@ struct AutoFillSheet: View {
     @ViewBuilder private var content: some View {
         switch model.phase {
         case .unlocked:
-            if let asking, let host { question(asking, host: host) } else { accounts }
+            if model.accountCount == 0 {
+                noAccounts
+            } else if let asking, let host {
+                question(asking, host: host)
+            } else {
+                accounts
+            }
         case .locked:
-            VStack(alignment: .leading, spacing: 16) {
-                if model.busy {
-                    Text("Waiting for you to confirm…").foregroundStyle(colors.textMuted)
-                } else if let status = model.status {
-                    Text(status).foregroundStyle(colors.danger)
-                }
-                Spacer()
-                if !model.busy {
+            if model.busy {
+                // Only while the system prompt is up (§1's rule).
+                message(title: nil, text: "Waiting for you to confirm…")
+            } else {
+                // Pattern 17, without "Locked after…": every fill asks.
+                message(title: "Halite Vault is locked", text: Biometry.current.unlockSentence, status: model.status) {
                     Button { Task { await unlock() } } label: { Text("Unlock").frame(maxWidth: .infinity) }
                         .buttonStyle(.halite(.primary))
                 }
             }
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        default:
-            // No vault yet, or its key is gone: only the app can help.
-            VStack(alignment: .leading, spacing: 16) {
-                Text(model.status ?? "Open Halite Vault to add your accounts.")
-                Spacer()
-            }
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        case .keyLost:
+            message(title: "Halite Vault can't open your accounts",
+                    text: "Open Halite Vault to restore them from your backup file.")
+        case .setup:
+            noAccounts
         }
+    }
+
+    /// No vault yet, or every account deleted: an extension can't open its app, so no button.
+    private var noAccounts: some View {
+        message(title: "No accounts in Halite Vault yet", text: "Open Halite Vault to add your accounts.")
+    }
+
+    /// A state of the sheet (§9a): title, sentence, an error if any, then its button.
+    private func message(title: String?, text: String, status: String? = nil,
+                         @ViewBuilder button: () -> some View = { EmptyView() }) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let title {
+                Text(title).font(HaliteType.titleSection).accessibilityAddTraits(.isHeader)
+            }
+            Text(text).foregroundStyle(title == nil ? colors.textMuted : colors.textDefault)
+            if let status {
+                Text(status).foregroundStyle(colors.danger)
+            }
+            Spacer()
+            button()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var host: String? {

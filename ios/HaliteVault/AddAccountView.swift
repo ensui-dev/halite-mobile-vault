@@ -5,14 +5,17 @@ import VaultModel
 /// Add account (vault.md §4): scan a QR code, paste a setup link, or enter a setup key.
 struct AddAccountView: View {
     let model: AppModel
-    /// Opened by the "Scan a QR code" quick action: straight to the scanner.
-    var startScanning = false
+    /// Where it opens: its choices; the scanner (the quick action, the empty state); or the key
+    /// form (the empty state's "Enter a setup key instead").
+    enum Start { case choices, scan, key }
+    var start = Start.choices
     @Environment(\.dismiss) private var dismiss
     @Environment(\.haliteColors) private var colors
     @Environment(\.haliteMode) private var mode
     @State private var link = ""
     @State private var linkError: String?
     @State private var scanning = false
+    @State private var enteringKey = false
 
     var body: some View {
         NavigationStack {
@@ -33,9 +36,13 @@ struct AddAccountView: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .font(HaliteType.mono)
+                        // Fills the field only (§4): the person sees the link, then taps [Add].
                         PasteButton(payloadType: String.self) { strings in
                             guard let s = strings.first else { return }
-                            Task { @MainActor in add(s) }
+                            Task { @MainActor in
+                                link = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                                linkError = nil
+                            }
                         }
                         .labelStyle(.iconOnly)
                         // System-drawn, so HaliteButtonStyle can't apply. It stays filled with the
@@ -55,13 +62,20 @@ struct AddAccountView: View {
                     NavigationLink("Enter a setup key") { EnterKeyView(model: model, done: { dismiss() }) }
                 }
             }
+            .navigationDestination(isPresented: $enteringKey) { EnterKeyView(model: model, done: { dismiss() }) }
             .navigationTitle("Add account")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
-        .onAppear { if startScanning && ScannerView.available { scanning = true } }
+        .onAppear {
+            switch start {
+            case .choices: break
+            case .scan: scanning = ScannerView.available
+            case .key: enteringKey = true
+            }
+        }
         .fullScreenCover(isPresented: $scanning) {
             ScannerView(model: model) { added in
                 scanning = false
@@ -108,8 +122,14 @@ struct EnterKeyView: View {
                     .font(HaliteType.mono)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
+                    .onChange(of: key) { error = nil }
             } footer: {
-                Text("Spaces don't matter.")
+                // The hint, which an error replaces while it's shown (§4, pattern 4).
+                if let error {
+                    Text(error).foregroundStyle(colors.danger)
+                } else {
+                    Text("Spaces don't matter.")
+                }
             }
             Section {
                 DisclosureGroup(isExpanded: $moreOptions) {
@@ -129,14 +149,9 @@ struct EnterKeyView: View {
                     }
                     .pickerStyle(.segmented)
                 } label: {
-                    VStack(alignment: .leading) {
-                        Text("More options")
-                        Text(options.summary).font(HaliteType.detail).foregroundStyle(colors.textMuted)
-                    }
+                    // One line (§4): "More options · 6 digits, every 30 s, SHA-1".
+                    Text("More options \(Text("· \(options.summary)").foregroundStyle(colors.textMuted))")
                 }
-            }
-            if let error {
-                Section { Text(error).foregroundStyle(colors.danger) }
             }
         }
         .navigationTitle("Enter a setup key")

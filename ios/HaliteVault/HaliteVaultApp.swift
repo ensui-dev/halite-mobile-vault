@@ -109,7 +109,10 @@ struct WelcomeView: View {
                         text: "Halite Vault keeps your two-factor codes in an encrypted vault on this phone. Opening it needs Face ID, Touch ID or your passcode.",
                         detail: "After your first account, you'll save an encrypted backup. It's the only way back if you remove this iPhone's passcode.",
                         status: model.status) {
-            Button { Task { await model.setup() } } label: { Text("Get started").frame(maxWidth: .infinity) }
+            // After a key setup failure, the same action as [Try again] (§1).
+            Button { Task { await model.setup() } } label: {
+                Text(model.status == KeySetup.failed ? "Try again" : "Get started").frame(maxWidth: .infinity)
+            }
                 .buttonStyle(.halite(.primary))
                 .disabled(model.busy)
             Button { if model.passcodeReady() { restoring = true } } label: { Text("Restore from backup file").frame(maxWidth: .infinity) }
@@ -142,8 +145,10 @@ struct LockedView: View {
     let model: AppModel
 
     var body: some View {
+        // Pattern 17: the iOS sentence for this iPhone, and after auto-lock the line under it.
         CenteredMessage(icon: .lock, title: "Halite Vault is locked",
-                        text: model.lockedAfterAway ? "Locked after 1 minute away." : nil, detail: nil,
+                        text: Biometry.current.unlockSentence,
+                        detail: model.lockedAfterAway ? "Locked after 1 minute away." : nil,
                         status: model.status) {
             // The system prompt is up while busy (vault.md §1).
             Button { Task { await model.unlock() } } label: {
@@ -163,7 +168,7 @@ struct KeyLostView: View {
     @State private var restoring = false
 
     var body: some View {
-        CenteredMessage(icon: .lock, title: "Restore your accounts",
+        CenteredMessage(icon: .lock, title: "Halite Vault can't open your accounts",
                         text: "This iPhone's passcode was removed, so the key that opens your accounts was deleted. Set a passcode, then restore them from your backup file.",
                         detail: nil, status: nil) {
             Button { if model.passcodeReady() { restoring = true } } label: { Text("Restore from backup file").frame(maxWidth: .infinity) }

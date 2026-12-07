@@ -37,6 +37,18 @@ public enum Backup {
 
     /// The Accounts banner while changes aren't in the backup: "2 accounts aren't in your backup
     /// yet.", or, after renames or deletions only, "Recent changes aren't in your backup yet."
+    /// The first backup's way out (DM12, §6) with several accounts, its dialog naming up to three
+    /// services: "GitHub, Proton and Mastodon", or "GitHub, Proton, Mastodon and 2 more".
+    public static func deleteInstead(titles: [String]) -> (label: String, alert: ConfirmationCopy) {
+        let n = titles.count
+        let named = titles.count > 3 ? titles.prefix(3) + ["\(n - 3) more"] : titles[...]
+        let list = named.count > 1 ? named.dropLast().joined(separator: ", ") + " and " + named.last! : named.joined()
+        return ("Delete these \(n) accounts instead",
+                ConfirmationCopy(title: "Delete these \(n) accounts?",
+                                 message: "\(list). You'll need each service's setup link or QR code again to add them back.",
+                                 button: "Delete \(n) accounts"))
+    }
+
     public static func staleSentence(notBackedUp: Int) -> String {
         switch notBackedUp {
         case 0: "Recent changes aren't in your backup yet."
@@ -67,15 +79,42 @@ public enum ShareFolder {
     }
 }
 
-/// Deleting every account (DM14).
+/// An account as confirmations name it: "GitHub (you@example.net)", or the name alone when
+/// there's no service.
+public func confirmationName(title: String, account: String, hasService: Bool) -> String {
+    hasService ? "\(title) (\(account))" : title
+}
+
+/// A confirmation's alert: its title, message and the danger button.
+public struct ConfirmationCopy: Equatable, Sendable {
+    public let title: String
+    public let message: String
+    public let button: String
+
+    public init(title: String, message: String, button: String) {
+        self.title = title
+        self.message = message
+        self.button = button
+    }
+}
+
+/// Deleting every account (DM14, vault.md §8).
 public enum DeleteAll {
-    /// "Delete all 12 accounts from this iPhone?"; nil when the vault can't be opened.
-    public static func title(count: Int?) -> String {
-        switch count {
-        case nil, 0: "Delete all accounts from this iPhone?"
-        case 1: "Delete your account from this iPhone?"
-        case let n?: "Delete all \(n) accounts from this iPhone?"
+    /// `count` nil: the vault can't be opened (key lost). `only`: the one account's name, as
+    /// `confirmationName` gives it, when there's exactly one.
+    public static func copy(count: Int?, only: String?) -> ConfirmationCopy {
+        let confirm = " Type “delete” to confirm."
+        if count == 1, let only {
+            return ConfirmationCopy(title: "Delete \(only) from this iPhone?",
+                                    message: "Only a backup file can bring it back." + confirm,
+                                    button: "Delete account")
         }
+        let title = switch count {
+        case let n? where n > 1: "Delete all \(n) accounts from this iPhone?"
+        default: "Delete all accounts from this iPhone?"
+        }
+        return ConfirmationCopy(title: title, message: "Only a backup file can bring them back." + confirm,
+                                button: "Delete all accounts")
     }
 
     /// The person typed "delete" (any case, spaces around ignored).

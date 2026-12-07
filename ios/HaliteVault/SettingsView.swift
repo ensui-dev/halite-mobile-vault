@@ -114,7 +114,9 @@ struct SettingsView: View {
                 }
             }
             Section {
-                row("Back up now", detail: model.lastBackupAt.map { "Last backup: \(Backup.dayLine($0))" } ?? "No backup yet") {
+                // §8: with changes not backed up, the Accounts banner's sentence as a second line.
+                row("Back up now", detail: model.lastBackupAt.map { "Last backup: \(Backup.dayLine($0))" } ?? "No backup yet",
+                    more: model.backupNeed == .stale ? Backup.staleSentence(notBackedUp: model.notBackedUp) : nil) {
                     backingUp = true
                 }
                 row("Restore from backup file", detail: "Adds the accounts from a backup file.") { restoring = true }
@@ -134,7 +136,15 @@ struct SettingsView: View {
             }
             Section {
                 AboutRow()
-                NavigationLink("Licences", value: SettingsRoute.licences)
+                NavigationLink(value: SettingsRoute.licences) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Licences")
+                        Text("The open-source software in Halite Vault.").font(HaliteType.detail).foregroundStyle(colors.textMuted)
+                    }
+                }
+                // Read as the rows above: the name, then its line.
+                .accessibilityLabel("Licences")
+                .accessibilityValue("The open-source software in Halite Vault.")
             } header: {
                 Text("About")
             }
@@ -195,11 +205,14 @@ struct SettingsView: View {
         autoFill = on
     }
 
-    private func row(_ title: String, detail: String, action: @escaping () -> Void) -> some View {
+    private func row(_ title: String, detail: String, more: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).foregroundStyle(colors.actionPrimary)
                 Text(detail).font(HaliteType.detail).foregroundStyle(colors.textMuted)
+                if let more {
+                    Text(more).font(HaliteType.detail).foregroundStyle(colors.textMuted)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -207,7 +220,7 @@ struct SettingsView: View {
         .buttonStyle(.plain)
         // Read as the action, then its detail ("Back up now, Last backup: 3 November 2026").
         .accessibilityLabel(title)
-        .accessibilityValue(detail)
+        .accessibilityValue([detail, more].compactMap { $0 }.joined(separator: ", "))
     }
 
 }
@@ -299,18 +312,21 @@ private struct DeleteAllAlert: ViewModifier {
     @State private var typed = ""
 
     func body(content: Content) -> some View {
-        content.alert(DeleteAll.title(count: count), isPresented: $isPresented) {
+        let copy = DeleteAll.copy(count: count, only: count == 1 ? model.allAccounts().first.map {
+            confirmationName(title: $0.title, account: $0.account, hasService: !$0.issuer.isEmpty)
+        } : nil)
+        content.alert(copy.title, isPresented: $isPresented) {
             TextField("Type “delete”", text: $typed)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            Button("Delete all accounts", role: .destructive) {
+            Button(copy.button, role: .destructive) {
                 typed = ""
                 Task { await model.startOver() }
             }
             .disabled(!DeleteAll.confirmed(typed))
             Button("Cancel", role: .cancel) { typed = "" }
         } message: {
-            Text("Only a backup file can bring them back. Type “delete” to confirm.")
+            Text(copy.message)
         }
     }
 }

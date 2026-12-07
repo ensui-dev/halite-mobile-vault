@@ -24,13 +24,13 @@ struct AccountsView: View {
     @FocusState private var searching: Bool
     @Environment(\.scenePhase) private var scenePhase
     /// "Scan a QR code" quick action: Add opens straight on the scanner.
-    @State private var scanOnAdd = false
+    @State private var addStart = AddAccountView.Start.choices
 
     var body: some View {
         // The list is its own view: it reads the codes, which change every second, so this view
         // (the navigation, the toolbar's menu, the sheets) isn't rebuilt with them.
         NavigationStack(path: $path) {
-            AccountsList(model: model, query: $query, adding: $adding, backingUp: $backingUp, editing: $editing)
+            AccountsList(model: model, query: $query, add: { addStart = $0; adding = true }, backingUp: $backingUp, editing: $editing)
             .navigationTitle("Accounts")
             .searchable(text: $query, prompt: "Search")
             .searchFocused($searching)
@@ -57,8 +57,8 @@ struct AccountsView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
             }
-            .sheet(isPresented: $adding, onDismiss: { scanOnAdd = false; checkRequiredBackup() }) {
-                AddAccountView(model: model, startScanning: scanOnAdd)
+            .sheet(isPresented: $adding, onDismiss: { addStart = .choices; checkRequiredBackup() }) {
+                AddAccountView(model: model, start: addStart)
             }
             .sheet(isPresented: $backingUp) { BackupView(model: model, required: false) { backingUp = false } }
             .fullScreenCover(isPresented: $requiredBackup, onDismiss: offerReminders) {
@@ -115,7 +115,7 @@ struct AccountsView: View {
         editing = nil
         switch action {
         case .scan:
-            scanOnAdd = true
+            addStart = .scan
             adding = true
         case .search:
             searching = true
@@ -132,7 +132,8 @@ struct AccountsView: View {
 struct AccountsList: View {
     let model: AppModel
     @Binding var query: String
-    @Binding var adding: Bool
+    /// Opens Add account, at its choices, the scanner or the key form.
+    let add: (AddAccountView.Start) -> Void
     @Binding var backingUp: Bool
     @Binding var editing: AccountInfo?
     @State private var copied: UInt64?
@@ -145,6 +146,7 @@ struct AccountsList: View {
     @Environment(\.haliteColors) private var colors
     /// The screen is recorded or mirrored: no code shows, and none can be shown (pattern 10).
     @Environment(\.isSceneCaptured) private var captured
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var mainPeriod: Int { Countdown.mainPeriod(model.codes.values.map { Int($0.period) }) }
 
@@ -167,6 +169,12 @@ struct AccountsList: View {
                     }
                 } header: {
                     CountdownHeader(codes: Array(model.codes.values), period: mainPeriod)
+                        // Pinned while the rows scroll under it: the page behind it, edge to edge,
+                        // so the rows don't show through (at large text sizes it's several lines).
+                        .padding(.horizontal, 16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(uiColor: .systemBackground))
+                        .listRowInsets(EdgeInsets())
                 }
             }
         }
@@ -179,7 +187,8 @@ struct AccountsList: View {
         .alert(deleteError ?? "", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) {
             Button("OK", role: .cancel) {}
         }
-        .sensoryFeedback(.selection, trigger: copied)
+        // On copying only, not when "Copied" clears.
+        .sensoryFeedback(.selection, trigger: copied) { _, now in now != nil }
         // Leaving the screen hides a shown code (vault.md §3).
         .onDisappear { reveal.hide() }
     }
@@ -233,8 +242,16 @@ struct AccountsList: View {
             } description: {
                 Text("When a service offers two-factor sign-in, scan its QR code here.")
             } actions: {
-                Button("Add account") { adding = true }
-                    .buttonStyle(.halite(.secondary))
+                // vault.md §3: the camera is the usual way; the key form for services without a
+                // QR code (and the only way on a device without a camera).
+                VStack(spacing: 12) {
+                    if ScannerView.available {
+                        Button("Scan a QR code") { add(.scan) }
+                            .buttonStyle(.halite(.secondary))
+                    }
+                    Button("Enter a setup key instead") { add(.key) }
+                        .buttonStyle(.halite(.quiet))
+                }
             }
         }
     }
@@ -276,14 +293,23 @@ struct AccountsList: View {
                 }
             }
             .accessibilityAction(named: "Edit") { editing = account }
-            .accessibilityAction(named: "Delete…") { deleting = account }
+            // Action names drop the menu's ellipsis (§3).
+            .accessibilityAction(named: "Delete") { deleting = account }
             .listRowBackground(model.highlighted.contains(account.id) ? colors.accentSubtle : Color.clear)
-            .animation(.easeOut(duration: 2), value: model.highlighted)
+            // Pattern 14: `accent.subtle` fading over 2 s, decelerating (`motion.highlight`); with
+            // reduced motion it stays 2 s, then clears in a 100 ms colour change.
             .task(id: model.highlighted) {
-                if !model.highlighted.isEmpty {
-                    try? await Task.sleep(for: .seconds(2))
-                    model.highlightShown()
-                }
+                guard model.highlighted.contains(account.id) else { return }
+                do {
+                    if reduceMotion {
+                        try await Task.sleep(for: .seconds(2))
+                        withAnimation(.linear(duration: 0.1)) { model.highlightShown() }
+                    } else {
+                        // Drawn highlighted first, so the fade starts from it.
+                        try await Task.sleep(for: .milliseconds(300))
+                        withAnimation(.easeOut(duration: 2)) { model.highlightShown() }
+                    }
+                } catch {}
             }
     }
 

@@ -27,6 +27,13 @@ final class AutoFillTests: XCTestCase {
         XCTAssertNil(m.setWebsite(id: github.id, website: "github-sso.example"))
         XCTAssertEqual(m.accounts(forHost: "github-sso.example").map(\.issuer), ["GitHub"])
         XCTAssertEqual(m.accounts(forHost: "login.github-sso.example").map(\.issuer), ["GitHub"])
+        // As the system may pass it: capitals and a trailing dot match the same (the core lowers and
+        // trims the host it matches), while the sheet shows it untouched.
+        XCTAssertEqual(m.accounts(forHost: "GitHub-SSO.Example.").map(\.issuer), ["GitHub"])
+        XCTAssertEqual(autoFillHost(identifier: "https://GitHub-SSO.Example./login", isURL: true), "GitHub-SSO.Example.")
+        let bank = m.allAccounts().first { $0.issuer == "Bank" }!
+        XCTAssertNil(m.setWebsite(id: bank.id, website: "Bank.Example."), "Remember with the domain as passed")
+        XCTAssertEqual(m.accounts(forHost: "bank.example").map(\.issuer), ["Bank"])
         XCTAssertEqual(m.accounts(forHost: "github-sso.example.evil.example"), [], "a look-alike gets nothing")
         XCTAssertEqual(m.accounts(forHost: "xgithub-sso.example"), [])
     }

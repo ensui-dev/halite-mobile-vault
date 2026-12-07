@@ -102,13 +102,22 @@ struct AccountView: View {
             } footer: {
                 Text("Halite Vault suggests this account's codes on this website, for example github.com.")
             }
+            // Plain secondary: only the confirmation's button is danger (§5, pattern 1).
             Section {
-                Button("Delete \(account.title)…", role: .destructive) { confirmingDelete = true }
+                Button { confirmingDelete = true } label: {
+                    Text("Delete \(account.title)…").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.halite(.secondary))
             }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
         }
         .navigationTitle(account.title)
         .navigationBarTitleDisplayMode(.inline)
+        // Apple's edit pattern (pattern 12): with changes, "Cancel" in place of back (the edge
+        // swipe goes with it) opens the guard; VoiceOver's escape does the same.
         .navigationBarBackButtonHidden(changed)
+        .accessibilityAction(.escape) { if changed { confirmingLeave = true } else { dismiss() } }
         .toolbar {
             if changed {
                 ToolbarItem(placement: .cancellationAction) {
