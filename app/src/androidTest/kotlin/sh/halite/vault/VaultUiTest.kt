@@ -10,6 +10,8 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
@@ -110,6 +112,8 @@ class VaultUiTest {
     /** The text size and direction the app is shown with (null: the phone's own size). */
     private var fontScale by androidx.compose.runtime.mutableStateOf<Float?>(null)
     private var direction by androidx.compose.runtime.mutableStateOf(androidx.compose.ui.unit.LayoutDirection.Ltr)
+    /** The phone's theme as the app sees it (null: the phone's own). */
+    private var night by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
     private val guard = SoftwareGuard()
     /** The person dismisses the system prompt (the locked screen then waits for [Unlock]). */
     @Volatile private var dismissPrompt = false
@@ -120,14 +124,25 @@ class VaultUiTest {
         InstrumentationRegistry.getInstrumentation().uiAutomation
             .grantRuntimePermission(InstrumentationRegistry.getInstrumentation().targetContext.packageName, android.Manifest.permission.CAMERA)
         // Display settings persist on the phone: every test starts with codes shown.
-        sh.halite.vault.ui.AppPrefs(InstrumentationRegistry.getInstrumentation().targetContext).changeHideCodes(false)
+        sh.halite.vault.ui.AppPrefs(InstrumentationRegistry.getInstrumentation().targetContext).run {
+            changeHideCodes(false)
+            changeAppearance(sh.halite.vault.ui.Appearance.SYSTEM)
+        }
         val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.resolve("ui-test-${System.nanoTime()}")
         val model = AppModel(CoreStore(dir.resolve("vault").path), guard, { cipher, _, _, _ -> if (dismissPrompt) throw sh.halite.vault.CancelledException() else cipher }, Dispatchers.IO)
         host = TestHost(model)
         compose.enableAccessibilityChecks()
         compose.setContent {
             val density = androidx.compose.ui.platform.LocalDensity.current
+            val config = androidx.compose.ui.platform.LocalConfiguration.current
+            val shown = night?.let { n ->
+                android.content.res.Configuration(config).apply {
+                    uiMode = (uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                        (if (n) android.content.res.Configuration.UI_MODE_NIGHT_YES else android.content.res.Configuration.UI_MODE_NIGHT_NO)
+                }
+            } ?: config
             androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalConfiguration provides shown,
                 androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, fontScale ?: density.fontScale),
                 androidx.compose.ui.platform.LocalLayoutDirection provides direction,
             ) { HaliteVaultApp(host) }
@@ -173,6 +188,25 @@ class VaultUiTest {
         waitFor("Your codes, on this phone")
         markShown()
         compose.onRoot().tryPerformAccessibilityChecks()
+        // 64 dp; at accessibility text sizes (from 150 %) it shrinks first, to 48 dp.
+        fun markIs(size: Int) = compose.onNodeWithTag("app-mark", useUnmergedTree = true)
+            .assertWidthIsEqualTo(size.dp).assertHeightIsEqualTo(size.dp)
+        markIs(64)
+        fontScale = 1.3f
+        markIs(64)
+        fontScale = 1.5f
+        markIs(48)
+        fontScale = 2f
+        markIs(48)
+        fontScale = null
+        markIs(64)
+        // Inside the app the mark follows the theme: the dark pair in dark, the launcher's in light.
+        night = true
+        compose.onNodeWithTag("app-mark-dark", useUnmergedTree = true).assertIsDisplayed()
+        night = false
+        compose.onNodeWithTag("app-mark-light", useUnmergedTree = true).assertIsDisplayed()
+        compose.onRoot().tryPerformAccessibilityChecks()
+        night = null
 
         guard.screenLock = Availability.NO_SCREEN_LOCK
         compose.onNodeWithText("Get started").performClick()
