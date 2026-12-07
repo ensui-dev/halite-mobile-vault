@@ -67,6 +67,9 @@ interface OpenVault {
     fun addLink(link: ByteArray): Long
     fun addFromFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int): Long?
     fun edit(id: Long, issuer: String, account: String)
+
+    /** The optional Website (DM26); "" clears it. The core checks and shortens it. */
+    fun setWebsite(id: Long, website: String)
     fun remove(id: Long)
     fun backupNeed(): BackupNeed
     fun backup(passphrase: ByteArray): ByteArray
@@ -114,6 +117,7 @@ class CoreVault(internal val vault: Vault) : OpenVault {
     override fun addFromFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int) =
         vault.addFromFrame(luma, width.toUInt(), height.toUInt(), rowStride.toUInt())?.toLong()
     override fun edit(id: Long, issuer: String, account: String) = vault.edit(id.toULong(), issuer, account)
+    override fun setWebsite(id: Long, website: String) = vault.setWebsite(id.toULong(), website)
     override fun remove(id: Long) = vault.remove(id.toULong())
     override fun backupNeed() = vault.backupNeed()
     override fun backup(passphrase: ByteArray) = vault.backup(passphrase)

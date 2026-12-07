@@ -3,6 +3,7 @@ package sh.halite.vault
 import sh.halite.core.AccountInfo
 import sh.halite.core.BackupNeed
 import sh.halite.core.CodeInfo
+import sh.halite.core.CoreException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -62,6 +63,11 @@ class AppModelTest {
         }
         override fun addFromFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int): Long? = null
         override fun edit(id: Long, issuer: String, account: String) {}
+        override fun setWebsite(id: Long, website: String) {
+            if (website.contains(' ')) throw CoreException.InvalidEdit("Enter a website like github.com.")
+            val i = items.indexOfFirst { it.id.toLong() == id }
+            items[i] = items[i].copy(website = website, websiteDisplay = website)
+        }
         override fun remove(id: Long) {
             items.removeAll { it.id.toLong() == id }
         }
@@ -145,6 +151,17 @@ class AppModelTest {
         m.unlock()
         assertEquals(Phase.UNLOCKED, m.state.value.phase)
         assertEquals(1, m.state.value.accountCount)
+    }
+
+    @Test fun aWebsiteIsSetOrItsSentenceReturned() = runTest {
+        val m = model(FakeStore(), FakeGuard())
+        m.setup()
+        m.addLink("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP".toByteArray())
+        assertNull(m.setWebsite(1, " github.com "))
+        assertEquals("github.com", m.state.value.accounts.single().websiteDisplay)
+        // The core's sentence, as written.
+        assertEquals("Enter a website like github.com.", m.setWebsite(1, "not a site"))
+        assertEquals("github.com", m.state.value.accounts.single().websiteDisplay)
     }
 
     @Test fun anInvalidatedKeyLeadsToRestore() = runTest {

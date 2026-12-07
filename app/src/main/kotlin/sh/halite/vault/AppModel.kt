@@ -261,6 +261,18 @@ class AppModel(
         e.message
     }
 
+    /**
+     * Sets an account's Website (vault.md §5, DM26): the core shortens a pasted address to the
+     * website and refuses what can't be one. Returns the core's sentence to show, or null.
+     */
+    fun setWebsite(id: Long, website: String): String? = try {
+        vault?.setWebsite(id, website.trim())
+        refresh()
+        null
+    } catch (e: CoreException) {
+        e.message
+    }
+
     fun remove(id: Long): String? = try {
         vault?.remove(id)
         refresh()

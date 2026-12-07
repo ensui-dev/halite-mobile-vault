@@ -1045,6 +1045,9 @@ private fun ScanScreen(vm: VaultHost, onDone: () -> Unit) {
 private fun EditScreen(vm: VaultHost, account: AccountInfo, onDone: () -> Unit) {
     var issuer by remember { mutableStateOf(account.issuer) }
     var name by remember { mutableStateOf(account.account) }
+    // DM26: optional; shown in its Unicode form, stored by the core in ASCII.
+    var website by remember { mutableStateOf(account.websiteDisplay) }
+    var websiteError by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     Scaffold(topBar = {
@@ -1056,8 +1059,24 @@ private fun EditScreen(vm: VaultHost, account: AccountInfo, onDone: () -> Unit) 
         Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(issuer, { issuer = it }, label = { Text("Service") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(name, { name = it }, label = { Text("Account") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            // vault.md §5: after Account; the core's sentence under the field when it can't be one.
+            OutlinedTextField(
+                value = website,
+                onValueChange = { website = it; websiteError = null },
+                label = { Text("Website") },
+                supportingText = { Text(websiteError ?: "Where you use these codes, for example github.com.") },
+                isError = websiteError != null,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxWidth(),
+            )
             error?.let { StatusText(it) }
             Button(onClick = {
+                // The website first: if the core refuses it, nothing is saved yet.
+                if (website.trim() != account.websiteDisplay) {
+                    websiteError = vm.model.setWebsite(account.id.toLong(), website)
+                    if (websiteError != null) return@Button
+                }
                 error = vm.model.edit(account.id.toLong(), issuer.trim(), name.trim())
                 if (error == null) onDone()
             }, modifier = Modifier.fillMaxWidth()) { Text("Save") }

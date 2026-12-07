@@ -212,8 +212,16 @@ class VaultUiTest {
         compose.onRoot().tryPerformAccessibilityChecks()
         compose.onNodeWithText("Edit").performClick()
         compose.onNodeWithText("GitHub").performTextReplacement("GitHub Work")
+        // Website (DM26): what can't be one is refused with the core's sentence, nothing saved.
+        compose.onNodeWithText("Website").performTextInput("not a website")
+        compose.onNodeWithText("Save").performClick()
+        until { compose.onAllNodesWithText("Where you use these codes", substring = true).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Edit account").assertIsDisplayed()
+        // A pasted address is shortened to the website.
+        compose.onNodeWithText("Website").performTextReplacement("https://github.com/login")
         compose.onNodeWithText("Save").performClick()
         waitForRow("GitHub Work")
+        assertEquals("github.com", host.model.state.value.accounts.first { it.title == "GitHub Work" }.websiteDisplay)
         compose.onRoot().tryPerformAccessibilityChecks()
 
         // Lock now and Settings are in the ⋮ menu.
