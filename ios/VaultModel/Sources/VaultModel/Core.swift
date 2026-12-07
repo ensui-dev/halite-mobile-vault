@@ -123,9 +123,16 @@ final class CoreVault: OpenVault {
 /// encrypted backup file is the only copy, as on Android. Its key is this-device-only anyway, so
 /// a copied vault couldn't be opened, but it shouldn't leave the phone either.
 public enum VaultFolder {
-    /// Creates the folder if needed and excludes it (and so everything in it) from backups.
+    /// Creates the folder if needed, owner-only (0700, as the core makes it), and excludes it
+    /// (and so everything in it) from backups. An existing folder is made owner-only too.
     public static func prepare(_ dir: URL) throws {
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let files = FileManager.default
+        let ownerOnly: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
+        if files.fileExists(atPath: dir.path) {
+            try files.setAttributes(ownerOnly, ofItemAtPath: dir.path)
+        } else {
+            try files.createDirectory(at: dir, withIntermediateDirectories: true, attributes: ownerOnly)
+        }
         var url = dir
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
