@@ -164,6 +164,9 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Last backup: '")).firstMatch.exists)
         XCTAssertTrue(app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Backup reminders'")).firstMatch.exists)
         XCTAssertFalse(app.staticTexts["Notifications are off for Halite Vault."].exists, "allowed")
+        // AutoFill (§9a), off: how to turn it on. Not tapped: the system's prompt is outside the app.
+        XCTAssertTrue(reach(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Fill codes in other apps'")).firstMatch, in: app).exists)
+        XCTAssertTrue(app.buttons["Turn on AutoFill"].exists)
         XCTAssertTrue(reach(app.staticTexts["Locks after 1 minute away."], in: app).exists)
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Before you remove it, check that your backup file is up to date'")).firstMatch.exists,
                       "DM29: the persistent passcode note")

@@ -42,6 +42,8 @@ struct SettingsView: View {
     @State private var deletingAll = false
     @State private var reminders = true
     @State private var notifications: UNAuthorizationStatus = .notDetermined
+    /// Halite Vault turned on under AutoFill & Passwords (nil until known).
+    @State private var autoFill: Bool?
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -82,6 +84,30 @@ struct SettingsView: View {
                     }
                 }
             }
+            if let autoFill {
+                Section {
+                    if autoFill {
+                        Text("Halite Vault can fill codes in other apps.")
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Fill codes in other apps")
+                                Text("Turn it on in Settings › General › AutoFill & Passwords.")
+                                    .font(HaliteType.detail).foregroundStyle(colors.textMuted)
+                            }
+                            .accessibilityElement(children: .combine)
+                            Button("Turn on AutoFill") {
+                                Task {
+                                    if await SystemAutoFillIdentities.requestTurnOn() { await checkAutoFill() }
+                                }
+                            }
+                            .buttonStyle(.halite(.secondary))
+                        }
+                    }
+                } header: {
+                    Text("AutoFill")
+                }
+            }
             Section {
                 row("Back up now", detail: model.lastBackupAt.map { "Last backup: \(Backup.dayLine($0))" } ?? "No backup yet") {
                     backingUp = true
@@ -115,10 +141,14 @@ struct SettingsView: View {
         .task {
             reminders = model.remindersEnabled
             notifications = await ReminderNotifications.status()
+            await checkAutoFill()
         }
         // Back from the system's settings, notifications may have been allowed.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            Task { notifications = await ReminderNotifications.status() }
+            Task {
+                notifications = await ReminderNotifications.status()
+                await checkAutoFill()
+            }
         }
         .onChange(of: reminders) { _, on in
             model.remindersEnabled = on
@@ -150,6 +180,14 @@ struct SettingsView: View {
             }) { checking = false }
         }
         .deleteAllAlert(isPresented: $deletingAll, count: model.accountCount, model: model)
+    }
+
+    /// Reads AutoFill's state; turned on since the last look, the accounts' websites go to the
+    /// system's list now.
+    private func checkAutoFill() async {
+        let on = await SystemAutoFillIdentities.enabled()
+        if on && autoFill == false { model.autoFillTurnedOn() }
+        autoFill = on
     }
 
     private func row(_ title: String, detail: String, action: @escaping () -> Void) -> some View {
