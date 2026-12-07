@@ -169,10 +169,16 @@ class AppModelTest {
         val m = model(store, guard)
         m.setup()
         assertEquals(Phase.SETUP, m.state.value.phase)
-        assertEquals("Set a screen lock (PIN, pattern or password) first.", m.state.value.status)
+        // The pattern-17 screen, not an error line.
+        assertTrue(m.state.value.noScreenLock)
+        assertNull(m.state.value.status)
         assertFalse(m.state.value.busy)
+        m.recheckScreenLock()
+        assertTrue("still no lock: the state stays", m.state.value.noScreenLock)
 
         guard.availability = Availability.READY
+        m.recheckScreenLock()
+        assertFalse("a lock was set: back to the welcome screen", m.state.value.noScreenLock)
         val cancelling = AppModel(store, guard, { _, _, _ -> throw CancelledException() }, Dispatchers.Unconfined)
         cancelling.setup()
         assertEquals(Phase.SETUP, cancelling.state.value.phase)

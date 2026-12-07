@@ -178,9 +178,9 @@ fun HaliteVaultApp(vm: VaultHost) {
     CompositionLocalProvider(LocalAppPrefs provides prefs) {
         HaliteTheme(HaliteApp.VAULT, dark = dark) {
             when (state.phase) {
-                Phase.SETUP -> SetupScreen(state.busy, state.status, onCreate = { vm.launch { setup() } }, vm)
+                Phase.SETUP -> SetupScreen(state.busy, state.status, state.noScreenLock, onCreate = { vm.launch { setup() } }, vm)
                 Phase.LOCKED -> LockedScreen(state.busy, state.status, state.lockedAfterAway) { vm.launch { unlock() } }
-                Phase.KEY_LOST -> KeyLostScreen(state.status, vm)
+                Phase.KEY_LOST -> KeyLostScreen(state.noScreenLock, vm)
                 Phase.UNLOCKED -> Unlocked(vm)
             }
         }
@@ -197,8 +197,13 @@ private fun Centred(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SetupScreen(busy: Boolean, status: String?, onCreate: () -> Unit, vm: VaultHost) {
+private fun SetupScreen(busy: Boolean, status: String?, noScreenLock: Boolean, onCreate: () -> Unit, vm: VaultHost) {
     var restoring by rememberSaveable { mutableStateOf(false) }
+    if (noScreenLock) {
+        // Once a lock is set, the welcome screen is back (vault.md §1), also after a restore.
+        restoring = false
+        return NoScreenLockScreen(vm)
+    }
     if (restoring) return RestoreScreen(vm) { restoring = false }
     Scaffold { pad ->
         Column(Modifier.padding(pad)) {
@@ -233,6 +238,35 @@ private fun SetupScreen(busy: Boolean, status: String?, onCreate: () -> Unit, vm
     }
 }
 
+/** Pattern 17, no screen lock: shown when setup or restore finds none. */
+@Composable
+private fun NoScreenLockScreen(vm: VaultHost) {
+    val context = LocalContext.current
+    // Back from Settings with a lock set: the state goes by itself.
+    LifecycleResumeEffect(Unit) {
+        vm.model.recheckScreenLock()
+        onPauseOrDispose {}
+    }
+    Scaffold { pad ->
+        Column(Modifier.padding(pad)) {
+            Centred {
+                Icon(HaliteIcons.Lock, contentDescription = null, modifier = Modifier.size(32.dp))
+                Text(
+                    "Set a screen lock to use Halite Vault",
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text("Halite Vault keeps your codes behind your phone's screen lock.", textAlign = TextAlign.Center)
+                Button(
+                    onClick = { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Open settings") }
+            }
+        }
+    }
+}
+
 @Composable
 private fun LockedScreen(busy: Boolean, status: String?, afterAway: Boolean, onUnlock: () -> Unit) {
     LaunchedEffect(Unit) { onUnlock() }
@@ -251,17 +285,30 @@ private fun LockedScreen(busy: Boolean, status: String?, afterAway: Boolean, onU
 }
 
 @Composable
-private fun KeyLostScreen(status: String?, vm: VaultHost) {
+private fun KeyLostScreen(noScreenLock: Boolean, vm: VaultHost) {
     var restoring by rememberSaveable { mutableStateOf(false) }
     var confirmStartOver by remember { mutableStateOf(false) }
+    if (noScreenLock) {
+        restoring = false
+        return NoScreenLockScreen(vm)
+    }
     if (restoring) return RestoreScreen(vm) { restoring = false }
     Scaffold { pad ->
         Column(Modifier.padding(pad)) {
             Centred {
-                Text("Halite Vault can't be opened", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-                Text(status ?: "Its key no longer works.", textAlign = TextAlign.Center)
-                Text("Restore your backup to get your accounts back.", textAlign = TextAlign.Center)
-                Button(onClick = { restoring = true }, modifier = Modifier.fillMaxWidth()) { Text("Restore a backup") }
+                // Pattern 17, key lost; vault.md §2.
+                Icon(HaliteIcons.Warning, contentDescription = null, modifier = Modifier.size(32.dp))
+                Text(
+                    "Halite Vault can't open your accounts",
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    "A fingerprint or face was added to this phone, or its screen lock was removed, so the key that opens your accounts stopped working. Restore them from your backup file.",
+                    textAlign = TextAlign.Center,
+                )
+                Button(onClick = { restoring = true }, modifier = Modifier.fillMaxWidth()) { Text("Restore from backup file") }
                 OutlinedButton(onClick = { confirmStartOver = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete all accounts and start over…") }
             }
         }
