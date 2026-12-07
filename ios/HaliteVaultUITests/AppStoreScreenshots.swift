@@ -25,13 +25,20 @@ final class AppStoreScreenshots: XCTestCase {
     /// 1 800 000 012 s: 12 s into a 30 s period, so codes change in 18 s (not the last 5 s).
     private static let clock: TimeInterval = 1_800_000_012
 
+    /// The accounts in the frames: all seven, or the first few when the script asks
+    /// (HALITE_DEMO_ACCOUNTS; 6 on 6.3", where a seventh row would sit half under [Add account]).
+    private static var shown: [(service: String, account: String, website: String, key: String)] {
+        let n = ProcessInfo.processInfo.environment["HALITE_DEMO_ACCOUNTS"].flatMap(Int.init) ?? accounts.count
+        return Array(accounts.prefix(n))
+    }
+
     private static var seed: String {
         func link(_ a: (service: String, account: String, website: String, key: String)) -> String {
             let label = "\(a.service):\(a.account)".addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)!
             let issuer = a.service.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
             return "otpauth://totp/\(label)?secret=\(a.key)&issuer=\(issuer)"
         }
-        let items: [[String: String]] = accounts.map { ["link": link($0), "issuer": $0.service, "website": $0.website] }
+        let items: [[String: String]] = shown.map { ["link": link($0), "issuer": $0.service, "website": $0.website] }
         let json = try! JSONSerialization.data(withJSONObject: ["now": clock, "accounts": items] as [String: Any])
         return String(decoding: json, as: UTF8.self)
     }
@@ -45,7 +52,7 @@ final class AppStoreScreenshots: XCTestCase {
         app.launch()
 
         // 1. Accounts, codes showing, 18 s left.
-        XCTAssertTrue(app.staticTexts["Tidewater Games"].waitForExistence(timeout: 30), "the demo vault, seeded")
+        XCTAssertTrue(app.staticTexts[Self.shown.last!.service].waitForExistence(timeout: 30), "the demo vault, seeded")
         XCTAssertTrue(app.staticTexts["Codes change in 18 seconds"].exists)
         settle()
         shot("1-accounts")

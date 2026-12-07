@@ -7,7 +7,8 @@
 # (compose-app-store-screenshot.swift):
 #   6.9 (default): iPhone 17 Pro Max, 1320 × 2868, in build/app-store-screenshots;
 #   6.3: iPhone 17 Pro, 1206 × 2622 (App Store Connect's 6.1"/6.3" slot), in
-#        build/app-store-screenshots-6.3, the same layout scaled by 1206 / 1320.
+#        build/app-store-screenshots-6.3, the same layout scaled by 1206 / 1320, with six of the
+#        seven demo accounts.
 #
 # §12's frame 2 (the AutoFill sheet over Safari on birchcode.example) is dropped for the first
 # release: the simulator can't open birchcode.example without changing the Mac's name resolution.
@@ -18,7 +19,8 @@ SIZE=6.9
 if [ "${1:-}" = --size ]; then SIZE=${2:?--size needs 6.9 or 6.3}; shift 2; fi
 case "$SIZE" in
   6.9) NAME="iPhone 17 Pro Max"; OUT=${1:-build/app-store-screenshots} ;;
-  6.3) NAME="iPhone 17 Pro"; OUT=${1:-build/app-store-screenshots-6.3} ;;
+  # 6.3": six accounts, so the last visible row isn't half under [Add account] (§12).
+  6.3) NAME="iPhone 17 Pro"; OUT=${1:-build/app-store-screenshots-6.3}; export TEST_RUNNER_HALITE_DEMO_ACCOUNTS=6 ;;
   *) echo "usage: $0 [--size 6.9 | 6.3] [output folder]" >&2; exit 64 ;;
 esac
 D=$(xcrun simctl list devices available | grep -m1 -F "$NAME (" | grep -oE "[0-9A-F-]{36}")
