@@ -125,19 +125,12 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Accounts"].waitForExistence(timeout: 5))
     }
 
-    /// Opens Settings from the menu. Just after the system's unlock prompt the app is still
-    /// inactive for a moment, under the privacy cover, which takes the first tap: so try again.
-    /// A tap during the menu's own opening animation can be lost too.
+    /// Opens Settings from the menu, with one tap each: no retries, since a person gets none.
     private func openSettings(_ app: XCUIApplication) {
-        for _ in 0..<5 {
-            if !app.buttons["Settings"].exists { app.navigationBars["Accounts"].buttons["More"].tap() }
-            if app.buttons["Settings"].waitForExistence(timeout: 2) {
-                Thread.sleep(forTimeInterval: 0.5)
-                app.buttons["Settings"].tap()
-            }
-            if app.navigationBars["Settings"].waitForExistence(timeout: 3) { return }
-        }
-        XCTFail("Settings didn't open")
+        app.navigationBars["Accounts"].buttons["More"].tap()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 3), "the menu opens on the first tap")
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5), "Settings opens on the first tap")
     }
 
     /// The backup file the first test saved, in the system picker.

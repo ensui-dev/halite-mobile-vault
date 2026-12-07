@@ -18,32 +18,12 @@ struct AccountsView: View {
     /// outcome stays on screen until the person leaves it.
     @State private var requiredBackup = false
     @State private var editing: AccountInfo?
-    @State private var copied: UInt64?
-    @Environment(\.haliteColors) private var colors
-
-    private var mainPeriod: Int { Countdown.mainPeriod(model.codes.values.map { Int($0.period) }) }
 
     var body: some View {
+        // The list is its own view: it reads the codes, which change every second, so this view
+        // (the navigation, the toolbar's menu, the sheets) isn't rebuilt with them.
         NavigationStack(path: $path) {
-            List {
-                if let notice = model.notice {
-                    Section { noticeBanner(notice) }
-                }
-                if model.backupNeed == .stale {
-                    Section { staleBanner }
-                }
-                if !model.accounts.isEmpty {
-                    Section {
-                        ForEach(model.accounts, id: \.id) { account in
-                            row(account)
-                        }
-                    } header: {
-                        CountdownHeader(codes: Array(model.codes.values), period: mainPeriod)
-                    }
-                }
-            }
-            .listStyle(.plain)
-            .overlay { emptyState }
+            AccountsList(model: model, query: $query, adding: $adding, backingUp: $backingUp, editing: $editing)
             .navigationTitle("Accounts")
             .searchable(text: $query, prompt: "Search")
             .onChange(of: query) { _, q in model.search(q) }
@@ -79,7 +59,6 @@ struct AccountsView: View {
             .navigationDestination(item: $editing) { account in
                 AccountView(model: model, account: account)
             }
-            .sensoryFeedback(.selection, trigger: copied)
         }
         .task {
             while !Task.isCancelled {
@@ -92,6 +71,42 @@ struct AccountsView: View {
     /// The required backup starts once nothing else is on screen (the Add sheet has closed).
     private func checkRequiredBackup() {
         if model.backupNeed == .first && !adding && !backingUp { requiredBackup = true }
+    }
+}
+
+/// The banners, the countdown and the rows: everything on Accounts that follows the codes.
+struct AccountsList: View {
+    let model: AppModel
+    @Binding var query: String
+    @Binding var adding: Bool
+    @Binding var backingUp: Bool
+    @Binding var editing: AccountInfo?
+    @State private var copied: UInt64?
+    @Environment(\.haliteColors) private var colors
+
+    private var mainPeriod: Int { Countdown.mainPeriod(model.codes.values.map { Int($0.period) }) }
+
+    var body: some View {
+        List {
+            if let notice = model.notice {
+                Section { noticeBanner(notice) }
+            }
+            if model.backupNeed == .stale {
+                Section { staleBanner }
+            }
+            if !model.accounts.isEmpty {
+                Section {
+                    ForEach(model.accounts, id: \.id) { account in
+                        row(account)
+                    }
+                } header: {
+                    CountdownHeader(codes: Array(model.codes.values), period: mainPeriod)
+                }
+            }
+        }
+        .listStyle(.plain)
+        .overlay { emptyState }
+        .sensoryFeedback(.selection, trigger: copied)
     }
 
     /// A one-off sentence ("Restored 3 accounts."): announced, then gone after a few seconds.

@@ -72,19 +72,25 @@ public final class AppModel {
             // Codes ending within nextCodeSeconds: the next window starts by then and lasts at
             // least 30 s, so the codes at that moment are each one's next code.
             let ending = Set(current.values.filter { Int($0.secondsLeft) <= nextCodeSeconds }.map(\.id))
-            next = ending.isEmpty ? [:] : Dictionary(
+            let nextCodes = ending.isEmpty ? [:] : Dictionary(
                 try v.codes(unixTime: seconds + UInt64(nextCodeSeconds)).filter { ending.contains($0.id) }.map { ($0.id, $0) },
                 uniquingKeysWith: { a, _ in a })
-            accounts = query.isEmpty ? all : try v.accounts(query: query)
-            accountCount = all.count
+            if next != nextCodes { next = nextCodes }
+            // Observation notifies on every assignment, equal or not: only the codes change each
+            // second, so everything else is set only when it changes. Otherwise every view that
+            // reads it (the toolbar's menu included) is rebuilt every second, and a tap on an open
+            // menu can be lost.
+            let shown = query.isEmpty ? all : try v.accounts(query: query)
+            if accounts != shown { accounts = shown }
+            if accountCount != all.count { accountCount = all.count }
             codes = current
-            backupNeed = need
+            if backupNeed != need { backupNeed = need }
             // What the locked-vault reminder check needs (DM9): no names, just whether and how many.
             var r = reminders.load()
             let notBackedUp = all.filter { !r.backedUp.contains($0.id) }.count
             let changed = need != .none
-            self.notBackedUp = notBackedUp
-            lastBackupAt = r.lastBackupAt
+            if self.notBackedUp != notBackedUp { self.notBackedUp = notBackedUp }
+            if lastBackupAt != r.lastBackupAt { lastBackupAt = r.lastBackupAt }
             if r.changed != changed || r.notBackedUp != notBackedUp {
                 r.changed = changed
                 r.notBackedUp = notBackedUp

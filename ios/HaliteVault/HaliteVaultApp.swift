@@ -67,6 +67,10 @@ struct PrivacyCover: View {
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
+        // Only visual: it's there for the app switcher's snapshot and the system's overlays.
+        // Right after the unlock prompt the app is still inactive for a moment, and a tap then
+        // must reach the screen, not the cover. (No transition: it goes as soon as the app is active.)
+        .allowsHitTesting(false)
     }
 }
 
