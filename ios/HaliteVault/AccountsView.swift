@@ -170,6 +170,10 @@ struct AccountsView: View {
             [[UTType.utf8PlainText.identifier: code.digits]],
             options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(TimeInterval(code.secondsLeft))])
         copied = account.id
+        // Said once, after anything already being read (pattern 11).
+        var said = AttributedString("Copied")
+        said.accessibilitySpeechAnnouncementPriority = .low
+        AccessibilityNotification.Announcement(said).post()
         Task {
             try? await Task.sleep(for: .seconds(2))
             if copied == account.id { copied = nil }
@@ -223,7 +227,15 @@ struct AccountRow: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(account.title).font(HaliteType.titleRow)
-                    if !account.issuer.isEmpty {
+                    // Pattern 11: "Copied" takes the account line's place for 2 s; the code stays.
+                    if copied {
+                        HStack(spacing: 4) {
+                            HaliteIconView(.checkCircle, size: 16).accessibilityHidden(true)
+                            Text("Copied")
+                        }
+                        .font(HaliteType.detail)
+                        .foregroundStyle(colors.textDefault)
+                    } else if !account.issuer.isEmpty {
                         Text(account.account).font(HaliteType.detail).foregroundStyle(colors.textMuted)
                     }
                     if let code, Int(code.period) != mainPeriod {
@@ -235,10 +247,10 @@ struct AccountRow: View {
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
             VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
-                Text(copied ? "Copied" : (code.map { captured ? Masked.code($0.display) : $0.display } ?? ""))
-                    .font(copied ? HaliteType.titleRow : HaliteType.codeRow)
-                    .foregroundStyle(copied ? colors.success : colors.textDefault)
-                if let next, !copied, !captured {
+                Text(code.map { captured ? Masked.code($0.display) : $0.display } ?? "")
+                    .font(HaliteType.codeRow)
+                    .foregroundStyle(colors.textDefault)
+                if let next, !captured {
                     Text("Next: \(next.display)")
                         .font(HaliteType.detail.monospacedDigit())
                         .foregroundStyle(colors.textMuted)
