@@ -149,7 +149,13 @@ public enum BackupCheckCopy {
     public static func detail(_ check: BackupCheck) -> String {
         let missing = check.missing.count
         let inBackup = Int(check.inBackup)
-        if inBackup == 0 { return "This backup has no accounts." }
+        if inBackup == 0 {
+            switch Int(check.onPhone) {
+            case 0: return "This backup has no accounts."
+            case 1: return "This backup has no accounts. The account on this phone isn't in it."
+            case let n: return "This backup has no accounts. The \(n) accounts on this phone aren't in it."
+            }
+        }
         switch (missing, Int(check.onPhone)) {
         case (_, 0): return "It has \(inBackup == 1 ? "1 account" : "\(inBackup) accounts"). There are none on this phone to compare with."
         case (0, 1): return "It has the account on this phone."

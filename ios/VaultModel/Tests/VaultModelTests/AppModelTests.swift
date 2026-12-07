@@ -311,7 +311,9 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(BackupCheckCopy.detail(check(12, 0, missing: 0)), "It has 12 accounts. There are none on this phone to compare with.")
         XCTAssertEqual(BackupCheckCopy.detail(check(1, 0, missing: 0)), "It has 1 account. There are none on this phone to compare with.")
         XCTAssertEqual(BackupCheckCopy.detail(check(0, 0, missing: 0)), "This backup has no accounts.")
-        XCTAssertEqual(BackupCheckCopy.detail(check(0, 2, missing: 2)), "This backup has no accounts.")
+        XCTAssertEqual(BackupCheckCopy.detail(check(0, 12, missing: 12)), "This backup has no accounts. The 12 accounts on this phone aren't in it.")
+        XCTAssertEqual(BackupCheckCopy.detail(check(0, 1, missing: 1)), "This backup has no accounts. The account on this phone isn't in it.")
+        XCTAssertFalse(BackupCheckCopy.offersBackUp(check(0, 0, missing: 0)))
         XCTAssertTrue(BackupCheckCopy.offersBackUp(check(0, 2, missing: 2)), "an empty backup lacks the phone's accounts")
     }
 
