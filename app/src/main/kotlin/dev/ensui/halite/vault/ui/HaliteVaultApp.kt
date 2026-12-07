@@ -1,6 +1,5 @@
 package dev.ensui.halite.vault.ui
 
-import androidx.compose.animation.core.CubicBezierEasing
 import dev.ensui.halite.ui.HaliteMotion
 import android.provider.Settings
 import androidx.compose.ui.graphics.lerp
@@ -106,8 +105,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Screens inside the unlocked vault. */
-/** Pattern 14 (motion.duration.highlight): a just-added row's accent.subtle tint fades out over this long, starting at once. */
-private const val HIGHLIGHT_FADE_MS = 2_000
 
 private enum class Route { CODES, ADD, SCAN, KEY, EDIT, BACKUP, SETTINGS, RESTORE, LICENCES, LICENCE }
 
@@ -464,7 +461,7 @@ private fun Unlocked(vm: VaultHost) {
             if (state.highlighted.isNotEmpty()) {
                 LaunchedEffect(state.highlighted) {
                     // After every row's fade has ended (clearing restarts their effects).
-                    delay(HIGHLIGHT_FADE_MS.toLong() + HaliteMotion.REDUCED_MS + 400)
+                    delay(HaliteMotion.highlight.durationMs.toLong() + HaliteMotion.REDUCED_MS + 400)
                     vm.model.highlightShown()
                 }
             }
@@ -480,11 +477,11 @@ private fun Unlocked(vm: VaultHost) {
                             glow.snapTo(1f)
                             if (reduceMotion) {
                                 // Animations off: full colour for the whole 2 s, then a 100 ms change.
-                                delay(HIGHLIGHT_FADE_MS.toLong())
+                                delay(HaliteMotion.highlight.durationMs.toLong())
                                 glow.animateTo(0f, tween(HaliteMotion.REDUCED_MS))
                             } else {
-                                // motion.transition.highlight; HaliteMotion.highlight once Vault is on a core with it.
-                                glow.animateTo(0f, tween(HIGHLIGHT_FADE_MS, easing = CubicBezierEasing(0f, 0f, 0f, 1f)))
+                                // Pattern 14: a just-added row's accent.subtle tint fades out over 2 s, starting at once.
+                                glow.animateTo(0f, HaliteMotion.highlight.spec())
                             }
                         }
                     }
