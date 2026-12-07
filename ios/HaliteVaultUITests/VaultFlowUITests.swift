@@ -127,6 +127,8 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Halite Vault is locked"].waitForExistence(timeout: 5))
         matchFace()
         XCTAssertTrue(app.staticTexts["GitHub"].waitForExistence(timeout: 30), "unlocked with Face ID, the account is back")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label MATCHES 'Codes change in [0-9]+ seconds'")).firstMatch.exists,
+                      "the countdown is read in words")
 
         // Settings: the last backup's day, the fixed auto-lock, and the licences.
         openSettings(app)

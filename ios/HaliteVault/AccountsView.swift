@@ -286,12 +286,20 @@ struct CountdownHeader: View {
             Text("Codes change in \(left) s")
                 .font(HaliteType.detail.monospacedDigit())
                 .foregroundStyle(ending ? colors.warning : colors.textMuted)
+                .accessibilityLabel("Codes change in \(left) seconds")
             ProgressView(value: Double(left), total: Double(period))
                 .tint(ending ? colors.warning : colors.accent)
                 .accessibilityHidden(true)
         }
         .textCase(nil)
         .padding(.vertical, 4)
+        // vault.md §10: never each second; once, at 5 s left, politely.
+        .onChange(of: left) { _, now in
+            guard now == nextCodeSeconds else { return }
+            var said = AttributedString("Codes change in \(now) seconds")
+            said.accessibilitySpeechAnnouncementPriority = .low
+            AccessibilityNotification.Announcement(said).post()
+        }
     }
 }
 
