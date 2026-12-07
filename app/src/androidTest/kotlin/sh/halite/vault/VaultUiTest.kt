@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onFirst
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -18,6 +19,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.onRoot
@@ -82,6 +88,8 @@ class VaultUiTest {
         // would cover the app under test, so the camera is allowed up front.
         InstrumentationRegistry.getInstrumentation().uiAutomation
             .grantRuntimePermission(InstrumentationRegistry.getInstrumentation().targetContext.packageName, android.Manifest.permission.CAMERA)
+        // Display settings persist on the phone: every test starts with codes shown.
+        sh.halite.vault.ui.AppPrefs(InstrumentationRegistry.getInstrumentation().targetContext).changeHideCodes(false)
         val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.resolve("ui-test-${System.nanoTime()}")
         val model = AppModel(CoreStore(dir.resolve("vault").path), SoftwareGuard(), { cipher, _, _ -> cipher }, Dispatchers.IO)
         host = TestHost(model)
@@ -172,15 +180,23 @@ class VaultUiTest {
         addButton().performClick()
         waitFor("1 account isn't in your backup yet.")
 
-        compose.onNodeWithText("Search accounts").performTextInput("forge")
+        // Search is the top bar's action (vault.md §3); the bar becomes the field.
+        compose.onNodeWithContentDescription("Search accounts").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("forge")
         compose.waitUntil(5_000) { rows("GitHub, me@example.net").isEmpty() }
         // No results: said, with a way back (vault.md §3).
-        compose.onNodeWithText("Search accounts").performTextReplacement("gitlab")
+        compose.onNode(hasSetTextAction()).performTextReplacement("gitlab")
         waitFor("No accounts match “gitlab”.")
         compose.onRoot().tryPerformAccessibilityChecks()
         compose.onNodeWithText("Clear search").performClick()
         waitForRow("GitHub, me@example.net")
         waitForRow("Forge, ops@example.net")
+        // Back closes search and clears it.
+        compose.onNode(hasSetTextAction()).performTextReplacement("forge")
+        compose.waitUntil(5_000) { rows("GitHub, me@example.net").isEmpty() }
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitForRow("GitHub, me@example.net")
+        compose.onNodeWithContentDescription("Search accounts").assertIsDisplayed()
 
         // Tapping a row copies its code; the row says so for 2 s, then shows its account again.
         compose.onNodeWithContentDescription("Forge, ops@example.net, code", substring = true).performClick()
@@ -189,17 +205,96 @@ class VaultUiTest {
         compose.onRoot().tryPerformAccessibilityChecks()
         until { compose.onAllNodesWithContentDescription("Copied").fetchSemanticsNodes().isEmpty() }
 
+        // A long press opens the row's menu (vault.md §3): Copy code, Edit, Delete….
+        compose.onNodeWithContentDescription("GitHub, me@example.net, code", substring = true).performTouchInput { longClick() }
+        waitFor("Delete…")
+        compose.onNodeWithText("Copy code").assertIsDisplayed()
+        compose.onRoot().tryPerformAccessibilityChecks()
         compose.onNodeWithText("Edit").performClick()
-        compose.onNodeWithContentDescription("Edit GitHub, me@example.net").performClick()
         compose.onNodeWithText("GitHub").performTextReplacement("GitHub Work")
         compose.onNodeWithText("Save").performClick()
         waitForRow("GitHub Work")
         compose.onRoot().tryPerformAccessibilityChecks()
 
-        compose.onNodeWithContentDescription("Lock").performClick()
+        // Lock now and Settings are in the ⋮ menu.
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Lock now").performClick()
         // The locked screen asks at once; the stand-in prompt confirms, so it opens again.
         waitForRow("GitHub Work")
         assertEquals(Phase.UNLOCKED, host.model.state.value.phase)
+    }
+
+    /** Two accounts, backed up, on the Accounts screen. */
+    private fun twoAccounts() {
+        setUpWithAnAccount()
+        waitFor("Back up your accounts")
+        compose.runOnIdle { host.model.backupDone() }
+        until { compose.onAllNodesWithContentDescription("Cancel").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Cancel").performClick()
+        waitForRow("GitHub, me@example.net")
+        compose.runOnIdle { host.model.addLink(forge.toByteArray()); host.model.highlightShown() }
+        waitForRow("Forge, ops@example.net")
+    }
+
+    @Test fun rowsSwipeToEditAndDeleteFromTheirMenu() {
+        twoAccounts()
+        // TalkBack gets the menu as actions on the row's one sentence.
+        val row = compose.onNodeWithContentDescription("Forge, ops@example.net, code", substring = true)
+        val labels = row.fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions)?.map { it.label }
+        assertEquals(listOf("Copy code", "Edit", "Delete"), labels)
+
+        // A swipe toward the start reveals Edit, which stays until tapped.
+        row.performTouchInput { swipeLeft() }
+        until { compose.onAllNodes(hasText("Edit") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onRoot().tryPerformAccessibilityChecks()
+        compose.onNode(hasText("Edit") and hasClickAction()).performClick()
+        waitFor("Edit account")
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitForRow("Forge, ops@example.net")
+
+        // Delete… asks first, naming the account; Cancel keeps it.
+        compose.onNodeWithContentDescription("Forge, ops@example.net, code", substring = true).performTouchInput { longClick() }
+        compose.onNodeWithText("Delete…").performClick()
+        waitFor("Delete Forge (ops@example.net)?")
+        compose.onNodeWithText("Cancel").performClick()
+        waitForRow("Forge, ops@example.net")
+        compose.onNodeWithContentDescription("Forge, ops@example.net, code", substring = true).performTouchInput { longClick() }
+        compose.onNodeWithText("Delete…").performClick()
+        compose.onNodeWithText("Delete Forge").performClick()
+        until { rows("Forge, ops@example.net").isEmpty() }
+        waitForRow("GitHub, me@example.net")
+    }
+
+    @Test fun hiddenCodesShowForTenSecondsAndATapStillCopies() {
+        twoAccounts()
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Hide codes").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitForRow("GitHub, me@example.net, code hidden")
+        compose.onRoot().tryPerformAccessibilityChecks()
+        val hiddenRow = compose.onNodeWithContentDescription("GitHub, me@example.net, code hidden")
+        assertEquals(
+            listOf("Copy code", "Show code", "Edit", "Delete"),
+            hiddenRow.fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions)?.map { it.label },
+        )
+
+        // A tap copies without showing.
+        hiddenRow.performClick()
+        until { compose.onAllNodesWithContentDescription("Copied").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, rows("GitHub, me@example.net, code hidden").size)
+
+        // [Show] shows that code only; [Hide] hides it early.
+        compose.onNodeWithContentDescription("Show code for GitHub").performClick()
+        until { rows("GitHub, me@example.net, code hidden").isEmpty() && rows("GitHub, me@example.net, code").isNotEmpty() }
+        waitForRow("Forge, ops@example.net, code hidden")
+        compose.onNodeWithContentDescription("Hide code for GitHub").performClick()
+        waitForRow("GitHub, me@example.net, code hidden")
+
+        // Shown, it hides again by itself after 10 s.
+        compose.onNodeWithContentDescription("Show code for GitHub").performClick()
+        until { rows("GitHub, me@example.net, code hidden").isEmpty() && rows("GitHub, me@example.net, code").isNotEmpty() }
+        compose.waitUntil(15_000) { rows("GitHub, me@example.net, code hidden").isNotEmpty() }
     }
 
     @Test fun theFirstBackupsOnlyWayOutDeletesTheAccount() {
@@ -218,7 +313,8 @@ class VaultUiTest {
         compose.onNodeWithText("Delete GitHub instead").performClick()
         compose.onNodeWithText("Delete GitHub").performClick()
         waitFor("No accounts yet")
-        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Settings").performClick()
         // At the end of Settings, below the fold on a small screen.
         compose.onNodeWithText("Delete all accounts and start over…").performScrollTo().performClick()
         waitFor("Type “delete” to confirm", substring = true)

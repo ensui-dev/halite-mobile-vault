@@ -56,7 +56,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -108,6 +107,27 @@ import sh.halite.vault.Phase
 import sh.halite.vault.copySensitive
 import sh.halite.vault.pasteText
 import sh.halite.core.AccountInfo
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
+import sh.halite.core.CodeInfo
+import kotlin.math.roundToInt
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
 import sh.halite.core.BackupNeed
 import java.time.LocalDate
 import kotlinx.coroutines.delay
@@ -228,7 +248,7 @@ private fun SetupScreen(busy: Boolean, status: String?, noScreenLock: Boolean, o
                 Button(onClick = onCreate, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text(if (busy) "Waiting for you to confirm…" else "Get started")
                 }
-                OutlinedButton(onClick = { restoring = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                SecondaryButton(onClick = { restoring = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text("Restore from backup file")
                 }
                 status?.let { StatusText(it, textAlign = TextAlign.Center) }
@@ -273,9 +293,10 @@ private fun LockedScreen(busy: Boolean, status: String?, afterAway: Boolean, onU
         Column(Modifier.padding(pad)) {
             Centred {
                 Icon(HaliteIcons.Lock, contentDescription = null, modifier = Modifier.size(32.dp))
-                Text("Halite Vault is locked", style = MaterialTheme.typography.headlineSmall)
+                Text("Halite Vault is locked", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+                // Pattern 17, locked: the body, then the auto-lock line under it.
+                Text("Unlock with your fingerprint, face or screen lock.", textAlign = TextAlign.Center)
                 if (afterAway) Text("Locked after 1 minute away.", textAlign = TextAlign.Center)
-                Text("Unlock with your fingerprint, face or screen-lock PIN.", textAlign = TextAlign.Center)
                 Button(onClick = onUnlock, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Unlock") }
                 status?.let { StatusText(it, textAlign = TextAlign.Center) }
             }
@@ -308,7 +329,7 @@ private fun KeyLostScreen(noScreenLock: Boolean, vm: VaultHost) {
                     textAlign = TextAlign.Center,
                 )
                 Button(onClick = { restoring = true }, modifier = Modifier.fillMaxWidth()) { Text("Restore from backup file") }
-                OutlinedButton(onClick = { confirmStartOver = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete all accounts and start over…") }
+                SecondaryButton(onClick = { confirmStartOver = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete all accounts and start over…") }
             }
         }
     }
@@ -390,7 +411,7 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () ->
                 if (merging) "Choose a backup file, then enter its passphrase. Accounts already on this phone aren't added twice."
                 else "Choose your backup file, then type its passphrase.",
             )
-            OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+            SecondaryButton(onClick = { pick.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (file == null) "Choose backup file" else "Backup file chosen")
             }
             OutlinedTextField(
@@ -441,6 +462,10 @@ private fun Unlocked(vm: VaultHost) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
 
+    // Search lives in the top bar (vault.md §3): its action turns the bar into the field; Back
+    // or the arrow closes it and clears the query. Kept across Edit and back, like the query.
+    var searching by rememberSaveable { mutableStateOf(false) }
+
     // The reminder was tapped: straight to the backup screen.
     LaunchedEffect(Unit) { if (vm.takeOpenBackup()) route = Route.BACKUP }
 
@@ -468,7 +493,16 @@ private fun Unlocked(vm: VaultHost) {
     }
 
     val hideCodes = LocalAppPrefs.current.hideCodes
-    var revealed by remember { mutableStateOf<Long?>(null) }
+    // With Hide codes on, the one code shown for now (vault.md §3): 10 s, restarted by each Show,
+    // and hidden again when the person leaves the screen or the app.
+    var revealed by remember { mutableStateOf<Pair<Long, Int>?>(null) }
+    revealed?.let { r ->
+        LaunchedEffect(r) {
+            delay(SHOW_CODE_MS)
+            if (revealed == r) revealed = null
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { revealed = null }
     // The row that just copied its code says so for 2 s (pattern 11, vault.md §3); each copy
     // restarts the 2 s, also on the same row.
     var copied by remember { mutableStateOf<Pair<Long, Int>?>(null) }
@@ -478,7 +512,10 @@ private fun Unlocked(vm: VaultHost) {
             if (copied == c) copied = null
         }
     }
-    var editMode by rememberSaveable { mutableStateOf(false) }
+    // One row at a time has its Edit revealed by a swipe (vault.md §3, Android details).
+    var swiped by remember { mutableStateOf<Long?>(null) }
+    // Delete… from a row's menu or its TalkBack action, waiting for the confirmation.
+    var deleting by remember { mutableStateOf<AccountInfo?>(null) }
     LaunchedEffect(Unit) {
         while (true) {
             vm.model.tick()
@@ -490,16 +527,56 @@ private fun Unlocked(vm: VaultHost) {
     val secondsLeft = state.codes.values.firstOrNull { it.period.toInt() == period }?.secondsLeft?.toInt() ?: period
     val ending = secondsLeft <= sh.halite.vault.NEXT_CODE_SECONDS
 
+    var overflow by remember { mutableStateOf(false) }
+    val closeSearch = {
+        searching = false
+        vm.model.search("")
+    }
+    BackHandler(enabled = searching, onBack = closeSearch)
+    // The last account deleted while searching: nothing left to search.
+    LaunchedEffect(state.accountCount) { if (state.accountCount == 0 && searching) closeSearch() }
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { ScreenTitle("Accounts") },
-                actions = {
-                    if (state.accountCount > 0) TextButton(onClick = { editMode = !editMode }) { Text(if (editMode) "Done" else "Edit") }
-                    IconButton(onClick = { vm.model.lock() }) { Icon(HaliteIcons.Lock, "Lock") }
-                    IconButton(onClick = { route = Route.SETTINGS }) { Icon(HaliteIcons.GearSix, "Settings") }
-                },
-            )
+            if (searching) {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                TopAppBar(
+                    navigationIcon = { IconButton(onClick = closeSearch) { Icon(HaliteIcons.ArrowLeft, "Close search") } },
+                    title = {
+                        TextField(
+                            value = state.query,
+                            onValueChange = { vm.model.search(it) },
+                            placeholder = { Text("Search accounts") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                                unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                            ),
+                            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                        )
+                    },
+                )
+            } else {
+                TopAppBar(
+                    title = { ScreenTitle("Accounts") },
+                    actions = {
+                        if (state.accountCount > 0) {
+                            IconButton(onClick = { searching = true }) { Icon(AppIcons.MagnifyingGlass, "Search accounts") }
+                        }
+                        Box {
+                            IconButton(onClick = { overflow = true }) { Icon(AppIcons.DotsThreeVertical, "More options") }
+                            DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
+                                DropdownMenuItem(text = { Text("Lock now") }, onClick = { overflow = false; vm.model.lock() })
+                                DropdownMenuItem(text = { Text("Settings") }, onClick = { overflow = false; route = Route.SETTINGS })
+                            }
+                        }
+                    },
+                )
+            }
         },
         floatingActionButton = {
             // One primary action per view: with no accounts, the empty state's button is it (DM15).
@@ -559,13 +636,6 @@ private fun Unlocked(vm: VaultHost) {
                 }
                 return@Column
             }
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = { vm.model.search(it) },
-                label = { Text("Search accounts") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            )
             // vault.md §3, search with no results.
             if (state.accounts.isEmpty() && state.query.isNotBlank()) {
                 Column(
@@ -619,92 +689,216 @@ private fun Unlocked(vm: VaultHost) {
                     val code = state.codes[account.id.toLong()]
                     // This row's own time: its period may not be the title's.
                     val rowLeft = code?.secondsLeft?.toInt() ?: secondsLeft
-                    val ownPeriod = code != null && code.period.toInt() != period
-                    val hidden = hideCodes && revealed != account.id.toLong()
-                    val next = if (editMode || hidden) null else state.next[account.id.toLong()]
-                    val shown = when {
-                        editMode -> "Edit"
-                        hidden -> "••• •••"
-                        else -> code?.display ?: ""
-                    }
+                    val hidden = hideCodes && revealed?.first != account.id.toLong()
+                    val id = account.id.toLong()
                     val copy = {
                         if (code != null) {
                             copySensitive(context, code.digits)
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) // haptic.selection (D18)
-                            copied = account.id.toLong() to ((copied?.second ?: 0) + 1)
+                            copied = id to ((copied?.second ?: 0) + 1)
                         }
                     }
-                    ListItem(
-                        modifier = Modifier
-                            .clearAndSetSemantics {
-                                contentDescription = when {
-                                    editMode -> "Edit ${account.title}, ${account.account}"
-                                    hidden -> "${account.title}, ${account.account}, code hidden"
-                                    else -> "${account.title}, ${account.account}, code ${spelled(code?.digits ?: "")}, changes in $rowLeft seconds" +
-                                        (next?.let { n -> ", next code ${spelled(n.digits)}" } ?: "")
-                                }
-                                role = Role.Button
-                                if (!editMode) {
-                                    customActions = buildList {
-                                        if (hidden) add(CustomAccessibilityAction("Show code") { revealed = account.id.toLong(); true })
-                                        else add(CustomAccessibilityAction("Copy code") { copy(); true })
-                                        add(CustomAccessibilityAction("Edit") { editing = account; route = Route.EDIT; true })
-                                    }
-                                }
-                                onClick {
-                                    when {
-                                        editMode -> { editing = account; route = Route.EDIT }
-                                        hidden -> revealed = account.id.toLong()
-                                        else -> copy()
-                                    }
-                                    true
-                                }
-                            }
-                            .clickable {
-                                when {
-                                    editMode -> { editing = account; route = Route.EDIT }
-                                    hidden -> revealed = account.id.toLong()
-                                    else -> copy()
-                                }
-                            },
-                        colors = ListItemDefaults.colors(
-                            containerColor = lerp(MaterialTheme.colorScheme.surface, Halite.colors.accentSubtle, glow.value),
+                    AccountRow(
+                        account = account,
+                        code = code,
+                        next = if (hidden) null else state.next[id],
+                        rowLeft = rowLeft,
+                        ownPeriod = code != null && code.period.toInt() != period,
+                        hidden = hidden,
+                        hideCodes = hideCodes,
+                        copied = copied?.first == id,
+                        tint = lerp(MaterialTheme.colorScheme.surface, Halite.colors.accentSubtle, glow.value),
+                        swipedOpen = swiped == id,
+                        onSwiped = { open -> swiped = if (open) id else if (swiped == id) null else swiped },
+                        reduceMotion = reduceMotion,
+                        actions = RowActions(
+                            copy = copy,
+                            show = { revealed = id to ((revealed?.second ?: 0) + 1) },
+                            hide = { revealed = null },
+                            edit = { swiped = null; editing = account; route = Route.EDIT },
+                            delete = { swiped = null; deleting = account },
                         ),
-                        leadingContent = { LetterTile(account.title) },
-                        headlineContent = { Text(account.title) },
-                        supportingContent = {
-                            Column {
-                                if (copied?.first == account.id.toLong()) {
-                                    // In place of the account line; the code stays readable.
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(HaliteIcons.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp), tint = Halite.colors.textDefault)
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Copied", style = MaterialTheme.typography.bodyMedium, color = Halite.colors.textDefault)
-                                    }
-                                } else {
-                                    Text(account.account)
-                                }
-                                if (ownPeriod) {
-                                    Text(
-                                        "Changes in $rowLeft s",
-                                        style = nextCode(),
-                                        color = if (rowLeft <= sh.halite.vault.NEXT_CODE_SECONDS) Halite.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        },
-                        trailingContent = {
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(shown, style = codeRow(), color = MaterialTheme.colorScheme.primary)
-                                next?.let { Text("Next: ${it.display}", style = nextCode(), color = Halite.colors.textMuted) }
-                            }
-                        },
                     )
                     HorizontalDivider()
                 }
             }
         }
     }
+    deleting?.let { account ->
+        DeleteAccountDialog(account, onDismiss = { deleting = null }) {
+            deleting = null
+            vm.model.remove(account.id.toLong())
+        }
+    }
+}
+
+
+/** What a row does (vault.md §3); every one is also reachable without gestures. */
+private class RowActions(
+    /** Also a tap's only meaning, with Hide codes on too (it copies without showing). */
+    val copy: () -> Unit,
+    val show: () -> Unit,
+    val hide: () -> Unit,
+    val edit: () -> Unit,
+    val delete: () -> Unit,
+)
+
+/** How far a swipe opens a row to reveal Edit. */
+private val EDIT_REVEAL = 96.dp
+
+/**
+ * One account (vault.md §3): a tap copies; a long press opens the menu (Copy code, Show code,
+ * Edit, Delete…); swiping toward the start reveals Edit, which stays until tapped or swiped
+ * back, never a delete. TalkBack reads one sentence and gets the menu's items as actions.
+ */
+@Composable
+private fun AccountRow(
+    account: AccountInfo,
+    code: CodeInfo?,
+    next: CodeInfo?,
+    rowLeft: Int,
+    ownPeriod: Boolean,
+    hidden: Boolean,
+    /** Hide codes is on: the code has its Show / Hide button. */
+    hideCodes: Boolean,
+    copied: Boolean,
+    tint: androidx.compose.ui.graphics.Color,
+    swipedOpen: Boolean,
+    onSwiped: (Boolean) -> Unit,
+    reduceMotion: Boolean,
+    actions: RowActions,
+) {
+    var menu by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val revealPx = with(LocalDensity.current) { EDIT_REVEAL.toPx() }
+    // Toward the start: left in left-to-right layouts, right in right-to-left ones.
+    val towardStart = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else -1f
+    val offset = remember { Animatable(0f) }
+    suspend fun settle(open: Boolean) {
+        val target = if (open) towardStart * revealPx else 0f
+        if (reduceMotion) offset.snapTo(target) else offset.animateTo(target, HaliteMotion.state.spec())
+    }
+    // Closed from outside (another row opened, or an action ran).
+    LaunchedEffect(swipedOpen) { if (!swipedOpen && offset.value != 0f) settle(false) }
+
+    val sentence = when {
+        hidden -> "${account.title}, ${account.account}, code hidden"
+        else -> "${account.title}, ${account.account}, code ${spelled(code?.digits ?: "")}, changes in $rowLeft seconds" +
+            (next?.let { n -> ", next code ${spelled(n.digits)}" } ?: "")
+    }
+    Box {
+        // The revealed action, behind the row at its end.
+        Box(
+            Modifier.matchParentSize().background(Halite.colors.actionPrimarySubtle),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            Box(
+                Modifier.width(EDIT_REVEAL).fillMaxHeight()
+                    .then(
+                        if (swipedOpen) Modifier.clickable(role = Role.Button, onClick = actions.edit)
+                        // Covered by the row: not there for TalkBack either (Edit is a row action).
+                        else Modifier.clearAndSetSemantics {},
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                // A pencil joins the word once the core has PencilSimple (components §10).
+                Text("Edit", color = Halite.colors.actionPrimarySubtleOn, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        ListItem(
+            modifier = Modifier
+                .absoluteOffset { IntOffset(offset.value.roundToInt(), 0) }
+                .draggable(
+                    orientation = Orientation.Horizontal,
+                    state = rememberDraggableState { delta ->
+                        val lo = minOf(0f, towardStart * revealPx)
+                        val hi = maxOf(0f, towardStart * revealPx)
+                        scope.launch { offset.snapTo((offset.value + delta).coerceIn(lo, hi)) }
+                    },
+                    onDragStopped = { velocity ->
+                        val flung = velocity * towardStart > 1000f
+                        val open = flung || (kotlin.math.abs(offset.value) > revealPx / 2 && velocity * towardStart > -1000f)
+                        onSwiped(open)
+                        settle(open)
+                    },
+                )
+                // One sentence for the row; its texts are cleared below so they don't repeat it.
+                // Not clearAndSetSemantics: the Show / Hide button stays its own control.
+                .semantics(mergeDescendants = true) {
+                    contentDescription = sentence
+                    role = Role.Button
+                    customActions = buildList {
+                        add(CustomAccessibilityAction("Copy code") { actions.copy(); true })
+                        if (hidden) add(CustomAccessibilityAction("Show code") { actions.show(); true })
+                        else if (hideCodes) add(CustomAccessibilityAction("Hide code") { actions.hide(); true })
+                        add(CustomAccessibilityAction("Edit") { actions.edit(); true })
+                        add(CustomAccessibilityAction("Delete") { actions.delete(); true })
+                    }
+                    onClick { actions.copy(); true }
+                }
+                .combinedClickable(onClick = actions.copy, onLongClick = { menu = true }),
+            colors = ListItemDefaults.colors(containerColor = tint),
+            leadingContent = { Box(Modifier.clearAndSetSemantics {}) { LetterTile(account.title) } },
+            headlineContent = { Text(account.title, Modifier.clearAndSetSemantics {}) },
+            supportingContent = {
+                Column(Modifier.clearAndSetSemantics {}) {
+                    if (copied) {
+                        // In place of the account line; the code stays readable.
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(HaliteIcons.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp), tint = Halite.colors.textDefault)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Copied", style = MaterialTheme.typography.bodyMedium, color = Halite.colors.textDefault)
+                        }
+                    } else {
+                        Text(account.account)
+                    }
+                    if (ownPeriod) {
+                        Text(
+                            "Changes in $rowLeft s",
+                            style = nextCode(),
+                            color = if (rowLeft <= sh.halite.vault.NEXT_CODE_SECONDS) Halite.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
+            trailingContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.End) {
+                        Text(if (hidden) "••• •••" else code?.display ?: "", style = codeRow(), color = MaterialTheme.colorScheme.primary)
+                        next?.let { Text("Next: ${it.display}", style = nextCode(), color = Halite.colors.textMuted) }
+                    }
+                    if (hideCodes) {
+                        // Shows this code for 10 s; while shown, hides it early (components §10).
+                        IconButton(onClick = if (hidden) actions.show else actions.hide) {
+                            Icon(
+                                if (hidden) HaliteIcons.Eye else HaliteIcons.EyeSlash,
+                                contentDescription = if (hidden) "Show code for ${account.title}" else "Hide code for ${account.title}",
+                            )
+                        }
+                    }
+                }
+            },
+        )
+        // The long-press menu ("More"), anchored to the row; Delete… last, in danger (components §2).
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Copy code") }, onClick = { menu = false; actions.copy() })
+            if (hidden) DropdownMenuItem(text = { Text("Show code") }, onClick = { menu = false; actions.show() })
+            DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; actions.edit() })
+            DropdownMenuItem(text = { Text("Delete…", color = Halite.colors.danger) }, onClick = { menu = false; actions.delete() })
+        }
+    }
+}
+
+/** Deleting an account (vault.md §5's confirmation, also from a row). */
+@Composable
+private fun DeleteAccountDialog(account: AccountInfo, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { ScreenTitle("Delete ${account.title} (${account.account})?") },
+        text = { Text("You'll need the service's setup link or QR code again to add it back.") },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Delete ${account.title}", color = Halite.colors.danger) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -730,7 +924,7 @@ private fun AddScreen(vm: VaultHost, onScan: () -> Unit, onKey: () -> Unit, onDo
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedButton(onClick = { pasteText(context)?.let { link = it.trim() } }, modifier = Modifier.fillMaxWidth()) { Text("Paste") }
+            SecondaryButton(onClick = { pasteText(context)?.let { link = it.trim() } }, modifier = Modifier.fillMaxWidth()) { Text("Paste") }
             error?.let { StatusText(it) }
             Button(
                 enabled = link.isNotBlank(),
@@ -863,7 +1057,7 @@ private fun EditScreen(vm: VaultHost, account: AccountInfo, onDone: () -> Unit) 
                 error = vm.model.edit(account.id.toLong(), issuer.trim(), name.trim())
                 if (error == null) onDone()
             }, modifier = Modifier.fillMaxWidth()) { Text("Save") }
-            OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete account") }
+            SecondaryButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete account") }
         }
     }
     if (confirmDelete) {
@@ -1016,7 +1210,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
             Button(enabled = ready, modifier = Modifier.fillMaxWidth(), onClick = { make { save.launch(name) } }) {
                 Text(if (working) "Encrypting…" else if (saveFailed) "Try again" else "Save to a file")
             }
-            OutlinedButton(enabled = ready, modifier = Modifier.fillMaxWidth(), onClick = {
+            SecondaryButton(enabled = ready, modifier = Modifier.fillMaxWidth(), onClick = {
                 make { bytes ->
                     val dir = context.cacheDir.resolve("share").apply { mkdirs() }
                     val out = dir.resolve(name).apply { writeBytes(bytes) }
@@ -1080,6 +1274,9 @@ private fun displayName(context: android.content.Context, uri: android.net.Uri):
         if (c.moveToFirst()) c.getString(0) else null
     }
 }.getOrNull()
+
+/** How long Show code shows a hidden code (vault.md §3). */
+private const val SHOW_CODE_MS = 10_000L
 
 /** How long a row says "Copied" (pattern 11). */
 private const val COPIED_MS = 2_000L
