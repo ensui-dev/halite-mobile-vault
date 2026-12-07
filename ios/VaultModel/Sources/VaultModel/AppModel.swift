@@ -1,0 +1,365 @@
+import Foundation
+import HaliteCore
+import Observation
+
+/// Where the vault is.
+public enum Phase: Sendable { case setup, locked, keyLost, unlocked }
+
+/// How long the app may stay in the background before it locks itself (decision D31).
+public let autoLockAfter: TimeInterval = 60
+
+/// The next code shows in a code's last 5 seconds (DM10).
+public let nextCodeSeconds = 5
+
+/// Halite Vault's logic for iOS, without any UI: the phases, the key guard around the data key,
+/// and the account operations on the Rust core. The same rules as the Android app's AppModel;
+/// the screens observe it. Slow work (the core's Argon2id, the system prompt, file I/O) runs off
+/// the main actor.
+@MainActor
+@Observable
+public final class AppModel {
+    public private(set) var phase: Phase
+    /// A system prompt (or slow work) is under way.
+    public private(set) var busy = false
+    /// The outcome of setup, unlock or restore, shown on those screens.
+    public private(set) var status: String?
+    public private(set) var accounts: [AccountInfo] = []
+    public private(set) var codes: [UInt64: CodeInfo] = [:]
+    /// In a code's last `nextCodeSeconds`, the code that follows it (DM10).
+    public private(set) var next: [UInt64: CodeInfo] = [:]
+    public private(set) var query = ""
+    public private(set) var backupNeed: BackupNeed = .none
+    /// Accounts in the vault (the list may be filtered by the search).
+    public private(set) var accountCount = 0
+    /// The last lock was the 1-minute auto-lock (the lock screen says so).
+    public private(set) var lockedAfterAway = false
+    /// Accounts just added, shown with a fading highlight until `highlightShown()`.
+    public private(set) var highlighted: Set<UInt64> = []
+
+    @ObservationIgnored private let store: Store
+    @ObservationIgnored private let guardKey: KeyGuard
+    @ObservationIgnored private let reminders: ReminderStore
+    @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private var vault: OpenVault?
+    @ObservationIgnored private var leftAt: Date?
+
+    public init(store: Store, guard guardKey: KeyGuard, reminders: ReminderStore = MemoryReminderStore(), now: @escaping () -> Date = Date.init) {
+        self.store = store
+        self.guardKey = guardKey
+        self.reminders = reminders
+        self.now = now
+        phase = store.exists() ? .locked : .setup
+    }
+
+    // MARK: Codes
+
+    private func refresh() {
+        guard let v = vault else { return }
+        do {
+            let all = try v.accounts(query: "")
+            let need = try v.backupNeed()
+            let seconds = UInt64(now().timeIntervalSince1970)
+            let current = Dictionary(try v.codes(unixTime: seconds).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            // Codes ending within nextCodeSeconds: the next window starts by then and lasts at
+            // least 30 s, so the codes at that moment are each one's next code.
+            let ending = Set(current.values.filter { Int($0.secondsLeft) <= nextCodeSeconds }.map(\.id))
+            next = ending.isEmpty ? [:] : Dictionary(
+                try v.codes(unixTime: seconds + UInt64(nextCodeSeconds)).filter { ending.contains($0.id) }.map { ($0.id, $0) },
+                uniquingKeysWith: { a, _ in a })
+            accounts = query.isEmpty ? all : try v.accounts(query: query)
+            accountCount = all.count
+            codes = current
+            backupNeed = need
+            // What the locked-vault reminder check needs (DM9): no names, just whether and how many.
+            var r = reminders.load()
+            let notBackedUp = all.filter { !r.backedUp.contains($0.id) }.count
+            let changed = need != .none
+            if r.changed != changed || r.notBackedUp != notBackedUp {
+                r.changed = changed
+                r.notBackedUp = notBackedUp
+                reminders.save(r)
+            }
+        } catch {
+            status = describe(error)
+        }
+    }
+
+    /// New codes (call every second while the codes are on screen).
+    public func tick() { refresh() }
+
+    public func search(_ text: String) {
+        query = text
+        refresh()
+    }
+
+    // MARK: Setup, unlock, lock
+
+    private func opened(_ v: OpenVault) {
+        vault = v
+        phase = .unlocked
+        status = nil
+        lockedAfterAway = false
+        query = ""
+        highlighted = []
+        refresh()
+    }
+
+    private func failed(_ error: Error) {
+        busy = false
+        switch error {
+        case KeyGuardError.cancelled: status = nil
+        case KeyGuardError.invalidated, KeyGuardError.noKey:
+            phase = .keyLost
+            status = describe(error)
+        default: status = describe(error)
+        }
+    }
+
+    private func guardedBusy(_ work: () async throws -> Void) async {
+        if busy { return }
+        busy = true
+        status = nil
+        do {
+            try await work()
+            busy = false
+        } catch {
+            failed(error)
+        }
+    }
+
+    /// A new key, the data key wrapped with it, and the new vault built with both.
+    private func newVault(_ build: @escaping @Sendable (Store, Data, Data) throws -> OpenVault) async throws {
+        switch guardKey.availability() {
+        case .ready: break
+        case .noPasscode: throw ModelError.message("Set a passcode for this iPhone first (Settings → Face ID & Passcode).")
+        case .unavailable: throw ModelError.message("This iPhone can't protect a key with Face ID, Touch ID or a passcode.")
+        }
+        let g = guardKey, s = SendableStore(store)
+        let v = try await Task.detached {
+            try g.createKey()
+            var key = try s.store.newDataKey()
+            defer { key.resetBytes(in: 0..<key.count) }
+            let wrapped = try g.wrap(key)
+            return SendableVault(try build(s.store, key, wrapped))
+        }.value
+        opened(v.vault)
+    }
+
+    /// Setup: a new empty vault.
+    public func setup() async {
+        await guardedBusy { try await newVault { s, k, w in try s.create(dataKey: k, wrappedKey: w) } }
+    }
+
+    /// Unlock: the system prompt opens the wrapped key, the core opens the vault.
+    public func unlock() async {
+        await guardedBusy {
+            let g = guardKey, s = SendableStore(store)
+            let v = try await Task.detached {
+                let wrapped = try s.store.wrappedKey()
+                var key = try g.unwrap(wrapped, reason: "Unlock Halite Vault")
+                defer { key.resetBytes(in: 0..<key.count) }
+                return SendableVault(try s.store.open(dataKey: key))
+            }.value
+            opened(v.vault)
+        }
+    }
+
+    /// Locks: the core wipes the key and the accounts; nothing stays on screen.
+    public func lock() { lock(afterAway: false) }
+
+    private func lock(afterAway: Bool) {
+        vault?.lock()
+        vault = nil
+        accounts = []
+        codes = [:]
+        next = [:]
+        query = ""
+        highlighted = []
+        accountCount = 0
+        backupNeed = .none
+        status = nil
+        busy = false
+        lockedAfterAway = afterAway
+        phase = store.exists() ? .locked : .setup
+    }
+
+    /// Deletes the vault and its key (after the person confirmed).
+    public func startOver() async {
+        lock()
+        let s = SendableStore(store)
+        try? await Task.detached { try s.store.delete() }.value
+        guardKey.deleteKey()
+        phase = .setup
+    }
+
+    // MARK: Accounts
+
+    /// Adds a pasted, scanned or typed link. Returns an error to show, or nil.
+    @discardableResult
+    public func addLink(_ link: Data) -> String? {
+        var link = link
+        defer { link.resetBytes(in: 0..<link.count) }
+        guard let v = vault else { return "Halite Vault is locked." }
+        do {
+            let id = try v.addLink(link)
+            refresh()
+            highlighted = [id]
+            return nil
+        } catch {
+            return describe(error)
+        }
+    }
+
+    /// A camera frame from the scanner: true once a setup code was found and added.
+    public func addFromFrame(luma: Data, width: Int, height: Int, rowStride: Int) throws -> Bool {
+        guard let v = vault, let id = try v.addFromFrame(luma: luma, width: width, height: height, rowStride: rowStride) else { return false }
+        refresh()
+        highlighted = [id]
+        return true
+    }
+
+    public func edit(id: UInt64, issuer: String, account: String) -> String? {
+        attempt { try vault?.edit(id: id, issuer: issuer, account: account) }
+    }
+
+    public func remove(id: UInt64) -> String? {
+        attempt { try vault?.remove(id: id) }
+    }
+
+    /// The required first backup's only way out (DM12): deletes the accounts it would back up.
+    public func deleteUnbackedUp() -> String? {
+        guard let v = vault else { return "Halite Vault is locked." }
+        return attempt {
+            if try v.backupNeed() == .first { for a in try v.accounts(query: "") { try v.remove(id: a.id) } }
+        }
+    }
+
+    private func attempt(_ f: () throws -> Void) -> String? {
+        do {
+            try f()
+            refresh()
+            return nil
+        } catch {
+            return describe(error)
+        }
+    }
+
+    public func highlightShown() { highlighted = [] }
+
+    // MARK: Backup and restore
+
+    /// An encrypted backup (Argon2id, off the main actor).
+    public func backup(passphrase: Data) async throws -> Data {
+        guard let v = vault else { throw ModelError.message("Halite Vault is locked.") }
+        let sv = SendableVault(v)
+        return try await Task.detached {
+            var p = passphrase
+            defer { p.resetBytes(in: 0..<p.count) }
+            return try sv.vault.backup(passphrase: p)
+        }.value
+    }
+
+    /// The backup file is safely saved.
+    public func backupDone() {
+        try? vault?.backupDone()
+        backedUpNow()
+        refresh()
+    }
+
+    /// Restore, step 1: reads the backup (Argon2id). Returns how many accounts it holds.
+    public func readBackup(file: Data, passphrase: Data) async throws -> Int {
+        let s = SendableStore(store)
+        return try await Task.detached {
+            var p = passphrase
+            defer { p.resetBytes(in: 0..<p.count) }
+            return try s.store.readBackup(file: file, passphrase: p)
+        }.value
+    }
+
+    /// Restore, step 2: a new key and a new vault with the backup's accounts.
+    public func restore() async {
+        vault?.lock()
+        vault = nil
+        await guardedBusy {
+            try await newVault { s, k, w in try s.createRestored(dataKey: k, wrappedKey: w) }
+            backedUpNow()
+        }
+    }
+
+    /// Restoring from Settings (DM13), after `readBackup`: adds the accounts that aren't here yet.
+    public func mergeRestored() async throws -> Merged {
+        guard let v = vault else { throw ModelError.message("Halite Vault is locked.") }
+        let before = Set(try v.accounts(query: "").map(\.id))
+        let s = SendableStore(store), sv = SendableVault(v)
+        let merged = try await Task.detached { try s.store.mergeRestored(into: sv.vault) }.value
+        refresh()
+        highlighted = Set(try v.accounts(query: "").map(\.id)).subtracting(before)
+        return merged
+    }
+
+    /// Every account is in a backup now (saved, or restored from one).
+    private func backedUpNow() {
+        guard let ids = try? vault?.accounts(query: "").map(\.id) else { return }
+        var r = reminders.load()
+        r.lastBackupAt = now()
+        r.backedUp = Set(ids)
+        r.changed = false
+        r.notBackedUp = 0
+        reminders.save(r)
+    }
+
+    // MARK: Reminders
+
+    /// The backup reminder's switch (DM9: on by default).
+    public var remindersEnabled: Bool {
+        get { reminders.load().enabled }
+        set {
+            var r = reminders.load()
+            r.enabled = newValue
+            reminders.save(r)
+        }
+    }
+
+    /// Whether to offer reminders before the system's notification prompt: once, right after
+    /// the first backup is saved, while reminders are on. `granted`: notifications are allowed.
+    public func shouldOfferReminders(granted: Bool) -> Bool {
+        let r = reminders.load()
+        return r.enabled && !granted && !r.askedNotifications
+    }
+
+    /// The offer was answered (either way); it isn't made again.
+    public func remindersOffered() {
+        var r = reminders.load()
+        r.askedNotifications = true
+        reminders.save(r)
+    }
+
+    // MARK: Auto-lock
+
+    /// The app left the screen.
+    public func onBackground() {
+        if leftAt == nil { leftAt = now() }
+    }
+
+    /// The app is back: locks if it was away at least `autoLockAfter`. True if it locked.
+    @discardableResult
+    public func onForeground() -> Bool {
+        guard let left = leftAt else { return false }
+        leftAt = nil
+        if vault != nil && now().timeIntervalSince(left) >= autoLockAfter {
+            lock(afterAway: true)
+            return true
+        }
+        return false
+    }
+}
+
+/// The text to show for an error: the core's own sentences, ours, or the system's.
+func describe(_ error: Error) -> String {
+    (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+}
+
+/// The store and vault cross to background tasks one call at a time, never concurrently: the
+/// model's `busy` flag and the main actor serialise them.
+private struct SendableStore: @unchecked Sendable { let store: Store; init(_ s: Store) { store = s } }
+private struct SendableVault: @unchecked Sendable { let vault: OpenVault; init(_ v: OpenVault) { vault = v } }
