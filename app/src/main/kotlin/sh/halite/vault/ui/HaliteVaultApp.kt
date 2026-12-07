@@ -123,6 +123,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import sh.halite.core.CodeInfo
 import kotlin.math.roundToInt
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.Layout
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.foundation.layout.imePadding
@@ -199,6 +203,11 @@ fun HaliteVaultApp(vm: VaultHost) {
         Appearance.SYSTEM -> isSystemInDarkTheme()
         Appearance.LIGHT -> false
         Appearance.DARK -> true
+    }
+    // A shortcut tapped with no vault to open (welcome, key lost) just opens the app there.
+    val next by vm.openNext.collectAsState()
+    LaunchedEffect(state.phase, next) {
+        if (next != null && (state.phase == Phase.SETUP || state.phase == Phase.KEY_LOST)) vm.openedNext()
     }
     CompositionLocalProvider(LocalAppPrefs provides prefs) {
         HaliteTheme(HaliteApp.VAULT, dark = dark) {
@@ -485,8 +494,19 @@ private fun Unlocked(vm: VaultHost) {
     // or the arrow closes it and clears the query. Kept across Edit and back, like the query.
     var searching by rememberSaveable { mutableStateOf(false) }
 
-    // The reminder was tapped: straight to the backup screen.
-    LaunchedEffect(Unit) { if (vm.takeOpenBackup()) route = Route.BACKUP }
+    // The reminder or an app shortcut was tapped (vault.md §9): its screen, now or once unlocked.
+    val next by vm.openNext.collectAsState()
+    LaunchedEffect(next) {
+        when (next ?: return@LaunchedEffect) {
+            sh.halite.vault.OpenNext.BACKUP -> route = Route.BACKUP
+            sh.halite.vault.OpenNext.SCAN -> route = Route.SCAN
+            sh.halite.vault.OpenNext.SEARCH -> {
+                route = Route.CODES
+                searching = true
+            }
+        }
+        vm.openedNext()
+    }
 
     // The first account: a backup is required now (D30), no way around it.
     if (state.backupNeed == BackupNeed.FIRST && route != Route.BACKUP) route = Route.BACKUP
@@ -889,21 +909,31 @@ private fun AccountRow(
                     }
                     onClick { actions.copy(); true }
                 }
-                .combinedClickable(onClick = actions.copy, onLongClick = { menu = true }),
+                .combinedClickable(onClick = actions.copy, onLongClick = { menu = true })
+                .heightIn(min = 72.dp),
             colors = ListItemDefaults.colors(containerColor = tint),
             leadingContent = { Box(Modifier.clearAndSetSemantics {}) { LetterTile(account.title) } },
-            headlineContent = { Text(account.title, Modifier.clearAndSetSemantics {}) },
-            supportingContent = {
-                Column(Modifier.clearAndSetSemantics {}) {
-                    if (copied) {
-                        // In place of the account line; the code stays readable.
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(HaliteIcons.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp), tint = Halite.colors.textDefault)
-                            Spacer(Modifier.width(4.dp))
-                            Text("Copied", style = MaterialTheme.typography.bodyMedium, color = Halite.colors.textDefault)
+            // The names and the code side by side, or the code under the names when they don't
+            // fit beside it (vault.md §3 and §10: large text).
+            headlineContent = { NamesAndCode(names = {
+                Column(Modifier.clearAndSetSemantics { testTag = "row-names" }) {
+                    Text(account.title)
+                    // "Copied" takes the account line's place; the line keeps its space, so the
+                    // layout doesn't move while it shows. The code stays readable.
+                    Box {
+                        Text(
+                            account.account,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.alpha(if (copied) 0f else 1f),
+                        )
+                        if (copied) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(HaliteIcons.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp), tint = Halite.colors.textDefault)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Copied", style = MaterialTheme.typography.bodyMedium, color = Halite.colors.textDefault)
+                            }
                         }
-                    } else {
-                        Text(account.account)
                     }
                     if (ownPeriod) {
                         Text(
@@ -913,16 +943,15 @@ private fun AccountRow(
                         )
                     }
                 }
-            },
-            trailingContent = {
+            }, code = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.End) {
+                    Column(Modifier.clearAndSetSemantics { testTag = "row-code" }, horizontalAlignment = Alignment.End) {
                         Text(if (hidden) "••• •••" else code?.display ?: "", style = codeRow(), color = MaterialTheme.colorScheme.primary)
                         next?.let { Text("Next: ${it.display}", style = nextCode(), color = Halite.colors.textMuted) }
                     }
                     if (hideCodes) {
                         // Shows this code for 10 s; while shown, hides it early (components §10).
-                        IconButton(onClick = if (hidden) actions.show else actions.hide) {
+                        IconButton(onClick = if (hidden) actions.show else actions.hide, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 if (hidden) HaliteIcons.Eye else HaliteIcons.EyeSlash,
                                 contentDescription = if (hidden) "Show code for ${account.title}" else "Hide code for ${account.title}",
@@ -930,7 +959,7 @@ private fun AccountRow(
                         }
                     }
                 }
-            },
+            }) },
         )
         // The long-press menu ("More"), anchored to the row; Delete… last, in danger (components §2).
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -1578,6 +1607,36 @@ private fun displayName(context: android.content.Context, uri: android.net.Uri):
         if (c.moveToFirst()) c.getString(0) else null
     }
 }.getOrNull()
+
+/**
+ * A row's names and code: side by side when the names fit on one line beside the code, else the
+ * code under the names, at the start (vault.md §10: rows stack at large text). Placed relative to
+ * the layout direction, so right-to-left mirrors it.
+ */
+@Composable
+private fun NamesAndCode(names: @Composable () -> Unit, code: @Composable () -> Unit) {
+    Layout(contents = listOf(names, code)) { (namesM, codeM), c ->
+        val n = namesM.single()
+        val gap = 16.dp.roundToPx()
+        val codeP = codeM.single().measure(c.copy(minWidth = 0, minHeight = 0))
+        val fits = n.maxIntrinsicWidth(androidx.compose.ui.unit.Constraints.Infinity) + gap + codeP.width <= c.maxWidth
+        if (fits) {
+            val namesP = n.measure(c.copy(minWidth = 0, minHeight = 0, maxWidth = c.maxWidth - gap - codeP.width))
+            val h = maxOf(namesP.height, codeP.height)
+            layout(c.maxWidth, h) {
+                namesP.placeRelative(0, (h - namesP.height) / 2)
+                codeP.placeRelative(c.maxWidth - codeP.width, (h - codeP.height) / 2)
+            }
+        } else {
+            val namesP = n.measure(c.copy(minWidth = 0, minHeight = 0))
+            val space = 4.dp.roundToPx()
+            layout(c.maxWidth, namesP.height + space + codeP.height) {
+                namesP.placeRelative(0, 0)
+                codeP.placeRelative(0, namesP.height + space)
+            }
+        }
+    }
+}
 
 /** A persistent warning in pattern 17's style: the `warning` glyph, then the sentence (DM29). */
 @Composable
