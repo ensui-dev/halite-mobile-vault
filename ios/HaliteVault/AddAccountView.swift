@@ -2,7 +2,7 @@ import HaliteUI
 import SwiftUI
 import VaultModel
 
-/// Add account (vault.md §4): scan (coming), paste a setup link, or enter a setup key.
+/// Add account (vault.md §4): scan a QR code, paste a setup link, or enter a setup key.
 struct AddAccountView: View {
     let model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -10,10 +10,21 @@ struct AddAccountView: View {
     @Environment(\.haliteMode) private var mode
     @State private var link = ""
     @State private var linkError: String?
+    @State private var scanning = false
 
     var body: some View {
         NavigationStack {
             Form {
+                if ScannerView.available {
+                    Section {
+                        Button { scanning = true } label: {
+                            Text("Scan a QR code").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.halite(.primary))
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                }
                 Section {
                     HStack {
                         TextField("otpauth://…", text: $link)
@@ -46,6 +57,12 @@ struct AddAccountView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+        }
+        .fullScreenCover(isPresented: $scanning) {
+            ScannerView(model: model) { added in
+                scanning = false
+                if added { dismiss() }
             }
         }
     }

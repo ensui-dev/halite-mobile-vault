@@ -26,7 +26,8 @@ public protocol OpenVault: AnyObject {
     func accounts(query: String) throws -> [AccountInfo]
     func codes(unixTime: UInt64) throws -> [CodeInfo]
     func addLink(_ link: Data) throws -> UInt64
-    func addFromFrame(luma: Data, width: Int, height: Int, rowStride: Int) throws -> UInt64?
+    /// A camera frame's brightness plane: a setup code found and added, another QR code, or none.
+    func scanFrame(luma: Data, width: Int, height: Int, rowStride: Int) throws -> ScanResult
     func edit(id: UInt64, issuer: String, account: String) throws
     func remove(id: UInt64) throws
     func backupNeed() throws -> BackupNeed
@@ -117,8 +118,8 @@ final class CoreVault: OpenVault {
     func accounts(query: String) throws -> [AccountInfo] { try vault.accounts(query: query) }
     func codes(unixTime: UInt64) throws -> [CodeInfo] { try vault.codes(unixTime: unixTime) }
     func addLink(_ link: Data) throws -> UInt64 { try vault.addLink(link: link) }
-    func addFromFrame(luma: Data, width: Int, height: Int, rowStride: Int) throws -> UInt64? {
-        try vault.addFromFrame(luma: luma, width: UInt32(width), height: UInt32(height), rowStride: UInt32(rowStride))
+    func scanFrame(luma: Data, width: Int, height: Int, rowStride: Int) throws -> ScanResult {
+        try vault.scanFrame(luma: luma, width: UInt32(width), height: UInt32(height), rowStride: UInt32(rowStride))
     }
     func edit(id: UInt64, issuer: String, account: String) throws { try vault.edit(id: id, issuer: issuer, account: account) }
     func remove(id: UInt64) throws { try vault.remove(id: id) }

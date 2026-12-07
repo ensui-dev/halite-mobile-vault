@@ -27,6 +27,7 @@ final class VaultFlowUITests: XCTestCase {
 
         app.buttons["Add account"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Paste"].waitForExistence(timeout: 5), "the system paste control")
+        XCTAssertFalse(app.buttons["Scan a QR code"].exists, "no camera in the simulator: the option isn't shown")
         snapshot("1b-add")
         app.buttons["Enter a setup key"].tap()
         app.textFields["Service"].tap()
