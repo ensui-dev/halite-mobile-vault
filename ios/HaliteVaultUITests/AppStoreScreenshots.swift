@@ -17,6 +17,11 @@ final class AppStoreScreenshots: XCTestCase {
         ("Tidewater Games", "samt", "tidewatergames.example", "DBB2SFEIZ6AXPIJ56ZMNYNKTSGND2TYL"),
     ]
 
+    /// Frame 3's made-up link (vault.md §12).
+    private static let addLink = "otpauth://totp/Birch%20Code:samtaylor?secret=JBSWY3DPEHPK3PXP&issuer=Birch%20Code"
+    /// Frame 4's made-up passphrase.
+    private static let passphrase = "harbour lantern velvet pine 42"
+
     /// 1 800 000 012 s: 12 s into a 30 s period, so codes change in 18 s (not the last 5 s).
     private static let clock: TimeInterval = 1_800_000_012
 
@@ -45,9 +50,15 @@ final class AppStoreScreenshots: XCTestCase {
         settle()
         shot("1-accounts")
 
-        // 3. Add account (the simulator has no camera: paste and the key form).
+        // 3. Add account (the simulator has no camera, so no scanner): a made-up link in the field,
+        // so [Add] is on.
         app.buttons["Add account"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Paste"].waitForExistence(timeout: 5))
+        let link = app.textFields["otpauth://…"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap()
+        link.typeText(Self.addLink + "\n")
+        XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 2), "the keyboard is away")
+        XCTAssertTrue(app.buttons["Add"].isEnabled)
         settle()
         shot("3-add")
         app.buttons["Cancel"].tap()
@@ -61,12 +72,15 @@ final class AppStoreScreenshots: XCTestCase {
         backUpNow.tap()
         let pass = app.secureTextFields["Passphrase"]
         XCTAssertTrue(pass.waitForExistence(timeout: 5))
-        // Return after each passphrase puts the keyboard away, as a person would before saving.
-        pass.tap()
-        pass.typeText("birch harbour quill\n")
-        let again = app.secureTextFields["Passphrase again"]
-        again.tap()
-        again.typeText("birch harbour quill\n")
+        // Both shown with their eye buttons (iOS leaves hidden fields out of captures); return after
+        // each puts the keyboard away, as a person would before saving.
+        for field in ["Passphrase", "Passphrase again"] {
+            app.buttons["Show \(field)"].tap()
+            let shown = app.textFields[field]
+            XCTAssertTrue(shown.waitForExistence(timeout: 2))
+            shown.tap()
+            shown.typeText(Self.passphrase + "\n")
+        }
         XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 2), "the keyboard is away")
         let saved = app.switches["I've saved it"].firstMatch
         saved.tap()

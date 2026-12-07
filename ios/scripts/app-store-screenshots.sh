@@ -6,9 +6,9 @@
 # signal and battery and no carrier, then composes each capture into a 1320 × 2868 PNG with its
 # caption (compose-app-store-screenshot.swift).
 #
-# §12's frame 2 (the AutoFill sheet over Safari on birchcode.example) isn't made: the simulator
-# can't open birchcode.example without changing the Mac's name resolution, and §12 drops a frame
-# that can't be captured for real rather than mock it.
+# §12's frame 2 (the AutoFill sheet over Safari on birchcode.example) is dropped for the first
+# release: the simulator can't open birchcode.example without changing the Mac's name resolution.
+# The listing has four frames: 1, 3, 4 and 5.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=${1:-build/app-store-screenshots}
@@ -58,7 +58,7 @@ compose() { # name caption
   swift scripts/compose-app-store-screenshot.swift "build/app-store-captures/$file" "$2" "$MASK" "$OUT/$1.png"
 }
 compose 1-accounts "Your codes, on your iPhone"
-compose 3-add "Scan, paste or type to add"
+compose 3-add "Add by link or setup key"
 compose 4-backup "Encrypted backups that you keep"
 compose 5-locked "Opens with Face ID or passcode"
 echo "Screenshots in $OUT (frame 2 dropped: see the top of this script)."
