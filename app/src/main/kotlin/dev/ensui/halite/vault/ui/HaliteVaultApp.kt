@@ -37,7 +37,15 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SegmentedButton
 import dev.ensui.halite.ui.HaliteIcons
+import dev.ensui.halite.vault.Countdown
+import dev.ensui.halite.vault.SetupKey
 import dev.ensui.halite.ui.licences.HaliteLicences
 import dev.ensui.halite.ui.licences.LicenceText
 import dev.ensui.halite.ui.licences.LicencesList
@@ -400,7 +408,10 @@ private fun Unlocked(vm: VaultHost) {
             delay(1000)
         }
     }
-    val secondsLeft = state.codes.values.firstOrNull()?.secondsLeft?.toInt() ?: 30
+    // The title countdown follows the period most accounts use; rows on another one say their own.
+    val period = Countdown.mainPeriod(state.codes.values.map { it.period.toInt() })
+    val secondsLeft = state.codes.values.firstOrNull { it.period.toInt() == period }?.secondsLeft?.toInt() ?: period
+    val ending = secondsLeft <= dev.ensui.halite.vault.NEXT_CODE_SECONDS
 
     Scaffold(
         topBar = {
@@ -429,11 +440,21 @@ private fun Unlocked(vm: VaultHost) {
         snackbarHost = { SnackbarHost(snackbar) },
     ) { pad ->
         Column(Modifier.padding(pad)) {
+            if (state.codes.isNotEmpty()) {
+                // Never colour alone: the words change too. Not a live region: each row's sentence
+                // says when its code changes, so nothing is announced each second.
+                Text(
+                    "Codes change in $secondsLeft s",
+                    style = nextCode(),
+                    color = if (ending) Halite.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
             LinearProgressIndicator(
-                progress = { secondsLeft / 30f },
-                // Decorative: each row says when its code changes; never announced each second.
+                progress = { secondsLeft / period.toFloat() },
+                // Decorative (hidden from screen readers).
                 modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
-                color = if (secondsLeft <= dev.ensui.halite.vault.NEXT_CODE_SECONDS) Halite.colors.warning else MaterialTheme.colorScheme.primary,
+                color = if (ending) Halite.colors.warning else MaterialTheme.colorScheme.primary,
             )
             if (state.backupNeed == BackupNeed.STALE) {
                 ListItem(
@@ -486,6 +507,9 @@ private fun Unlocked(vm: VaultHost) {
                         }
                     }
                     val code = state.codes[account.id.toLong()]
+                    // This row's own time: its period may not be the title's.
+                    val rowLeft = code?.secondsLeft?.toInt() ?: secondsLeft
+                    val ownPeriod = code != null && code.period.toInt() != period
                     val hidden = hideCodes && revealed != account.id.toLong()
                     val next = if (editMode || hidden) null else state.next[account.id.toLong()]
                     val shown = when {
@@ -506,7 +530,7 @@ private fun Unlocked(vm: VaultHost) {
                                 contentDescription = when {
                                     editMode -> "Edit ${account.title}, ${account.account}"
                                     hidden -> "${account.title}, ${account.account}, code hidden"
-                                    else -> "${account.title}, ${account.account}, code ${spelled(code?.digits ?: "")}, changes in $secondsLeft seconds" +
+                                    else -> "${account.title}, ${account.account}, code ${spelled(code?.digits ?: "")}, changes in $rowLeft seconds" +
                                         (next?.let { n -> ", next code ${spelled(n.digits)}" } ?: "")
                                 }
                                 role = Role.Button
@@ -538,7 +562,18 @@ private fun Unlocked(vm: VaultHost) {
                         ),
                         leadingContent = { LetterTile(account.title) },
                         headlineContent = { Text(account.title) },
-                        supportingContent = { Text(account.account) },
+                        supportingContent = {
+                            Column {
+                                Text(account.account)
+                                if (ownPeriod) {
+                                    Text(
+                                        "Changes in $rowLeft s",
+                                        style = nextCode(),
+                                        color = if (rowLeft <= dev.ensui.halite.vault.NEXT_CODE_SECONDS) Halite.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        },
                         trailingContent = {
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(shown, style = codeRow(), color = MaterialTheme.colorScheme.primary)
@@ -602,6 +637,8 @@ private fun SetupKeyScreen(vm: VaultHost, onDone: () -> Unit) {
     var account by remember { mutableStateOf("") }
     var key by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var options by remember { mutableStateOf(SetupKey.Options()) }
+    var moreOpen by rememberSaveable { mutableStateOf(false) }
     BackHandler(onBack = onDone)
     Scaffold(topBar = {
         TopAppBar(
@@ -609,7 +646,10 @@ private fun SetupKeyScreen(vm: VaultHost, onDone: () -> Unit) {
             navigationIcon = { IconButton(onClick = onDone) { Icon(HaliteIcons.ArrowLeft, "Back") } },
         )
     }) { pad ->
-        Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             OutlinedTextField(service, { service = it; error = null }, label = { Text("Service") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(account, { account = it; error = null }, label = { Text("Account") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(
@@ -621,12 +661,27 @@ private fun SetupKeyScreen(vm: VaultHost, onDone: () -> Unit) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            // vault.md §3: collapsed, with its summary; defaults pre-set.
+            ListItem(
+                headlineContent = { Text("More options") },
+                supportingContent = { Text(options.summary) },
+                trailingContent = { Text(if (moreOpen) "Hide" else "Show", color = MaterialTheme.colorScheme.primary) },
+                modifier = Modifier.clickable(role = Role.Button, onClickLabel = if (moreOpen) "Hide more options" else "Show more options") {
+                    moreOpen = !moreOpen
+                }.semantics { stateDescription = if (moreOpen) "Expanded" else "Collapsed" },
+            )
+            if (moreOpen) {
+                Text("Change these only if the service says so.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Choice("Digits", SetupKey.Options.DIGITS, options.digits, { "$it" }) { options = options.copy(digits = it); error = null }
+                Choice("Changes every", SetupKey.Options.PERIODS, options.period, { "$it seconds" }) { options = options.copy(period = it); error = null }
+                Choice("Algorithm", SetupKey.Algorithm.entries, options.algorithm, { it.label }) { options = options.copy(algorithm = it); error = null }
+            }
             error?.let { StatusText(it) }
             Button(
                 enabled = account.isNotBlank() && key.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
-                    val link = dev.ensui.halite.vault.SetupKey.link(service, account, key)
+                    val link = SetupKey.link(service, account, key, options)
                     error = if (link == null) "That setup key has characters that can't be in one. Check it and try again."
                     else vm.model.addLink(link.toByteArray())
                     if (error == null) {
@@ -1051,5 +1106,23 @@ private fun LicenceScreen(name: String, onBack: () -> Unit) {
         )
     }) { pad ->
         if (notices != null && group != null) LicenceText(group, notices, contentPadding = pad)
+    }
+}
+
+/** One of More options' settings: its label, then a segmented choice (single selection). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> Choice(label: String, values: List<T>, selected: T, name: (T) -> String, onSelect: (T) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().semantics { contentDescription = label }) {
+            values.forEachIndexed { i, v ->
+                SegmentedButton(
+                    selected = v == selected,
+                    onClick = { onSelect(v) },
+                    shape = SegmentedButtonDefaults.itemShape(i, values.size),
+                ) { Text(name(v)) }
+            }
+        }
     }
 }
