@@ -343,6 +343,14 @@ public final class AppModel {
         return merged
     }
 
+    /// Check backup file (§7a), after `readBackup`: how the backup compares with this phone.
+    /// Nothing here changes.
+    public func checkRestored() async throws -> BackupCheck {
+        guard let v = vault else { throw ModelError.message("Halite Vault is locked.") }
+        let s = SendableStore(store), sv = SendableVault(v)
+        return try await Task.detached { try s.store.checkRestored(against: sv.vault) }.value
+    }
+
     /// Every account is in a backup now (saved, or restored from one).
     private func backedUpNow() {
         guard let ids = try? vault?.accounts(query: "").map(\.id) else { return }

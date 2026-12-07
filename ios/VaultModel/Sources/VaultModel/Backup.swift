@@ -1,4 +1,5 @@
 import Foundation
+import HaliteCore
 
 /// The Back up screen's rules (vault.md §6), without UI, the same as on Android.
 public enum Backup {
@@ -131,4 +132,24 @@ public func backupFailure(_ reason: String) -> String {
         r = first.lowercased() + r.dropFirst()
     }
     return "Couldn't save the backup: \(r)."
+}
+
+/// Check backup file's result (vault.md §7a).
+public enum BackupCheckCopy {
+    public static let opens = "This backup opens with that passphrase."
+
+    /// "It has all 12 accounts on this phone." / "3 accounts on this phone aren't in it."
+    public static func detail(_ check: BackupCheck) -> String {
+        let missing = check.missing.count
+        switch (missing, Int(check.onPhone)) {
+        case (0, 0): return "There are no accounts on this phone to compare."
+        case (0, 1): return "It has the 1 account on this phone."
+        case (0, let n): return "It has all \(n) accounts on this phone."
+        case (1, _): return "1 account on this phone isn't in it."
+        default: return "\(missing) accounts on this phone aren't in it."
+        }
+    }
+
+    /// [Back up now] is offered when some accounts are missing.
+    public static func offersBackUp(_ check: BackupCheck) -> Bool { !check.missing.isEmpty }
 }

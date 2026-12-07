@@ -125,7 +125,7 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Before you remove it, check that your backup file is up to date'")).firstMatch.exists,
                       "DM29: the persistent passcode note")
         snapshot("2c-settings")
-        app.buttons["Licences"].tap()
+        reach(app.buttons["Licences"], in: app).tap()
         XCTAssertTrue(app.staticTexts["Rust libraries"].waitForExistence(timeout: 10) || app.staticTexts["RUST LIBRARIES"].exists,
                       "the core's crates, bundled at build time")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Phosphor'")).firstMatch.exists, "HaliteUI's icons")
@@ -133,7 +133,7 @@ final class VaultFlowUITests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         // Hide codes: dots, [Show] for 10 s, and screen readers hear "code hidden".
-        app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Hide codes'")).firstMatch.switches.firstMatch.tap()
+        reach(app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Hide codes'")).firstMatch, in: app, up: false).switches.firstMatch.tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["Accounts"].waitForExistence(timeout: 5))
         let codeRow = app.descendants(matching: .any)["account-row"].firstMatch
@@ -155,6 +155,16 @@ final class VaultFlowUITests: XCTestCase {
     }
 
     /// The backup file the first test saved, in the system picker.
+    /// Scrolls the list until `element` can be tapped, as a person would, then lets it settle
+    /// (a tap during a scroll only stops the scroll).
+    private func reach(_ element: XCUIElement, in app: XCUIApplication, up: Bool = true) -> XCUIElement {
+        for _ in 0..<4 where !(element.exists && element.isHittable) {
+            up ? app.collectionViews.firstMatch.swipeUp() : app.collectionViews.firstMatch.swipeDown()
+            Thread.sleep(forTimeInterval: 1)
+        }
+        return element
+    }
+
     private func pickBackup(_ app: XCUIApplication) {
         app.buttons["Choose backup file"].tap()
         let backupFile = app.cells.containing(NSPredicate(format: "label BEGINSWITH 'halite-backup-'")).firstMatch
@@ -209,12 +219,38 @@ final class VaultFlowUITests: XCTestCase {
         app.buttons["Done"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5), "nothing added: back where it started")
 
+        // Check backup file (§7a): one more account here, then the backup lacks it.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["Add account"].firstMatch.tap()
+        app.buttons["Enter a setup key"].tap()
+        app.textFields["Service"].tap()
+        app.textFields["Service"].typeText("Bank")
+        app.textFields["Account"].tap()
+        app.textFields["Account"].typeText("me@example.net")
+        app.textFields["Setup key"].tap()
+        app.textFields["Setup key"].typeText("krsx g5ct mvrx ezlu")
+        app.navigationBars["Enter a setup key"].buttons["Add"].tap()
+        XCTAssertTrue(app.staticTexts["Bank"].waitForExistence(timeout: 10))
+        openSettings(app)
+        reach(app.buttons["Check backup file"], in: app).tap()
+        XCTAssertTrue(app.navigationBars["Check backup file"].waitForExistence(timeout: 5))
+        pickBackup(app)
+        let checkPass = app.secureTextFields["Passphrase"]
+        checkPass.tap()
+        checkPass.typeText("correct horse")
+        app.buttons["Check"].tap()
+        XCTAssertTrue(app.staticTexts["This backup opens with that passphrase."].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["1 account on this phone isn't in it."].exists)
+        snapshot("9b-checked")
+        app.buttons["check-back-up-now"].tap()
+        XCTAssertTrue(app.navigationBars["Back up your accounts"].waitForExistence(timeout: 5), "[Back up now] opens Back up")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+
         // Delete all accounts and start over (DM14): typing "delete" turns the button on.
         // The last row, below the passcode note: scrolled to, as a person would.
-        let deleteAll = app.buttons["Delete all accounts and start over…"]
-        if !deleteAll.isHittable { app.collectionViews.firstMatch.swipeUp(); Thread.sleep(forTimeInterval: 1) }
-        deleteAll.tap()
-        XCTAssertTrue(app.alerts["Delete your account from this iPhone?"].waitForExistence(timeout: 5))
+        reach(app.buttons["Delete all accounts and start over…"], in: app).tap()
+        XCTAssertTrue(app.alerts["Delete all 2 accounts from this iPhone?"].waitForExistence(timeout: 5))
         let delete = app.alerts.buttons["Delete all accounts"]
         XCTAssertFalse(delete.isEnabled)
         app.alerts.textFields.firstMatch.typeText("delete")

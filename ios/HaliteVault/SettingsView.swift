@@ -34,6 +34,9 @@ struct SettingsView: View {
     @Environment(\.haliteColors) private var colors
     @State private var backingUp = false
     @State private var restoring = false
+    @State private var checking = false
+    /// [Back up now] on the check's result: Back up opens once the check's sheet has gone.
+    @State private var backUpAfterCheck = false
     @State private var deletingAll = false
 
     var body: some View {
@@ -66,6 +69,9 @@ struct SettingsView: View {
                     .padding(.top, 8)
             }
             Section {
+                row("Check backup file", detail: "Opens a backup with its passphrase, without changing anything here.") { checking = true }
+            }
+            Section {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Auto-lock")
                     Text("Locks after 1 minute away.").font(HaliteType.detail).foregroundStyle(colors.textMuted)
@@ -92,6 +98,14 @@ struct SettingsView: View {
                 // After a merge, Accounts shows what arrived; after Cancel, nothing was added.
                 if !model.highlighted.isEmpty { close() }
             }
+        }
+        .sheet(isPresented: $checking, onDismiss: {
+            if backUpAfterCheck { backUpAfterCheck = false; backingUp = true }
+        }) {
+            RestoreView(model: model, merging: false, checking: true, backUp: {
+                backUpAfterCheck = true
+                checking = false
+            }) { checking = false }
         }
         .deleteAllAlert(isPresented: $deletingAll, count: model.accountCount, model: model)
     }
