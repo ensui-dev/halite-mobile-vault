@@ -12,7 +12,7 @@
 #                                        # (after its scripts/build-apple.sh), for core work
 set -euo pipefail
 cd "$(dirname "$0")/.."
-REPO=ensui-dev/halite-mobile-core
+REPO=ensui-dev/halite-core-mobile
 VERSION=$(tr -d '[:space:]' < CORE_VERSION)
 OUT=.core
 rm -rf "$OUT"
