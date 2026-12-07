@@ -299,7 +299,12 @@ class VaultUiTest {
         twoAccounts()
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Hide codes").performClick()
+        // vault.md §8: the backup row says when, and what isn't in it yet.
+        compose.onNodeWithText("Back up now").assertIsDisplayed()
+        compose.onNodeWithText("Last backup:", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("1 account isn't in your backup yet.").assertIsDisplayed()
+        compose.onNodeWithText("About").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Hide codes").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Back").performClick()
         waitForRow("GitHub, me@example.net, code hidden")
         compose.onRoot().tryPerformAccessibilityChecks()
@@ -367,6 +372,7 @@ class VaultUiTest {
         waitFor("No accounts yet")
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("No backup yet").assertIsDisplayed()
         // At the end of Settings, below the fold on a small screen.
         compose.onNodeWithText("Delete all accounts and start over…").performScrollTo().performClick()
         waitFor("Type “delete” to confirm", substring = true)

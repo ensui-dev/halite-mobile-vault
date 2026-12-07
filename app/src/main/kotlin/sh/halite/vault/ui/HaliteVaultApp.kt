@@ -1423,8 +1423,7 @@ private fun chosenFile(context: android.content.Context, uri: android.net.Uri): 
         val i = c.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED)
         val modified = if (i >= 0 && !c.isNull(i)) c.getLong(i) else 0L
         if (modified <= 0) name
-        else "$name · " + java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG)
-            .format(java.time.Instant.ofEpochMilli(modified).atZone(java.time.ZoneId.systemDefault()).toLocalDate())
+        else "$name · ${longDate(modified)}"
     }
 }.getOrNull()
 
@@ -1434,6 +1433,11 @@ private fun displayName(context: android.content.Context, uri: android.net.Uri):
         if (c.moveToFirst()) c.getString(0) else null
     }
 }.getOrNull()
+
+/** A date as Settings and Restore say it: "3 November 2026" (the phone's language and format). */
+private fun longDate(ms: Long): String =
+    java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG)
+        .format(java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate())
 
 /** How long Show code shows a hidden code (vault.md §3). */
 private const val SHOW_CODE_MS = 10_000L
@@ -1492,12 +1496,21 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
                 trailingContent = { Switch(checked = prefs.hideCodes, onCheckedChange = null) },
                 modifier = Modifier.toggleable(value = prefs.hideCodes, role = Role.Switch) { prefs.changeHideCodes(it) },
             )
+            // vault.md §8: the whole row backs up; when, and what isn't in it yet.
+            val last = vm.model.lastBackupAt
             ListItem(
-                headlineContent = { Text("Backup") },
+                headlineContent = { Text("Back up now") },
                 supportingContent = {
-                    Text(if (state.backupNeed == BackupNeed.STALE) sh.halite.vault.backupGap(state.notBackedUp) else "An encrypted copy of your accounts, protected by a passphrase.")
+                    if (last == null) {
+                        Text("No backup yet")
+                    } else {
+                        Column {
+                            Text("Last backup: ${longDate(last)}")
+                            if (state.backupNeed == BackupNeed.STALE) Text(sh.halite.vault.backupGap(state.notBackedUp))
+                        }
+                    }
                 },
-                trailingContent = { TextButton(onClick = onBackup) { Text("Back up now") } },
+                modifier = Modifier.clickable(role = Role.Button, onClick = onBackup),
             )
             ListItem(
                 headlineContent = { Text("Restore from backup file") },
@@ -1539,6 +1552,12 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
             ListItem(
                 headlineContent = { Text("Auto-lock") },
                 supportingContent = { Text("Locks after 1 minute away.") },
+            )
+            // About: the version, then the licences.
+            Text(
+                "About",
+                style = MaterialTheme.typography.titleSmall, // title.group
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
             )
             ListItem(headlineContent = { Text("Halite Vault ${sh.halite.vault.BuildConfig.VERSION_NAME}") })
             ListItem(

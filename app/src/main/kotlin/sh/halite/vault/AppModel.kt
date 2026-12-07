@@ -100,6 +100,9 @@ class AppModel(
         }
     }
 
+    /** When the last backup was saved or restored (ms), or null if there's none yet. */
+    val lastBackupAt: Long? get() = reminders.load().lastBackupAt.takeIf { it > 0 }
+
     /** The backup reminder's switch (DM9: on by default). */
     val remindersEnabled: Boolean get() = reminders.load().enabled
 
