@@ -40,7 +40,7 @@ android {
 }
 
 dependencies {
-    val core = providers.gradleProperty("coreVersion").orNull ?: "0.3.3"
+    val core = providers.gradleProperty("coreVersion").orNull ?: "0.3.4"
     implementation("sh.halite:halite-core-android:$core")
     // The suite's Compose theme, generated from the design tokens (published with the core).
     implementation("sh.halite:halite-ui-android:$core")
