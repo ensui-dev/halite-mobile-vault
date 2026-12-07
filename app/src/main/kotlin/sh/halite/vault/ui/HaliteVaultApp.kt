@@ -203,16 +203,29 @@ private fun SetupScreen(busy: Boolean, status: String?, onCreate: () -> Unit, vm
     Scaffold { pad ->
         Column(Modifier.padding(pad)) {
             Centred {
-                Text("Your codes, protected", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                // vault.md §1, welcome.
                 Text(
-                    "Halite Vault keeps your two-factor codes encrypted on this phone. Opening it needs your fingerprint, face or screen-lock PIN.",
+                    "Your codes, on this phone",
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    "Halite Vault keeps your two-factor codes in an encrypted vault on this phone. Opening it needs your fingerprint, face or screen lock.",
+                    textAlign = TextAlign.Center,
+                )
+                // `detail`: bodyMedium in text.muted.
+                Text(
+                    "After your first account, you'll save an encrypted backup. It's the only way back if this phone's fingerprints or face change.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Halite.colors.textMuted,
                     textAlign = TextAlign.Center,
                 )
                 Button(onClick = onCreate, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (busy) "Waiting for confirmation…" else "Set up Halite Vault")
+                    Text(if (busy) "Waiting for you to confirm…" else "Get started")
                 }
                 OutlinedButton(onClick = { restoring = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text("Restore a backup")
+                    Text("Restore from backup file")
                 }
                 status?.let { StatusText(it, textAlign = TextAlign.Center) }
             }
