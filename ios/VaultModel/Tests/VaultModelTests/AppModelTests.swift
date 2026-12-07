@@ -1,0 +1,188 @@
+import Foundation
+import HaliteCore
+import XCTest
+@testable import VaultModel
+
+/// A key guard without hardware: "wraps" by reversing the bytes; tests set what happens.
+final class FakeGuard: KeyGuard, @unchecked Sendable {
+    var available: Availability = .ready
+    var hasKey = false
+    var unwrapError: KeyGuardError?
+    var reasons: [String] = []
+
+    func availability() -> Availability { available }
+    func keyExists() -> Bool { hasKey }
+    func createKey() throws { hasKey = true }
+    func deleteKey() { hasKey = false }
+    func wrap(_ dataKey: Data) throws -> Data { Data(dataKey.reversed()) }
+    func unwrap(_ wrapped: Data, reason: String) throws -> Data {
+        reasons.append(reason)
+        if let e = unwrapError { throw e }
+        guard hasKey else { throw KeyGuardError.noKey }
+        return Data(wrapped.reversed())
+    }
+}
+
+let github = "otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"
+let bank = "otpauth://totp/Bank:me?secret=KRSXG5CTMVRXEZLU&issuer=Bank&period=60"
+
+/// The app model on the real core (in a temporary folder) with a fake key guard.
+@MainActor
+final class AppModelTests: XCTestCase {
+    var dir: String!
+    var clock = Date(timeIntervalSince1970: 1_000_000_000)
+    let keys = FakeGuard()
+
+    override func setUp() async throws {
+        dir = NSTemporaryDirectory() + "vault-" + UUID().uuidString
+    }
+
+    func model() -> AppModel { AppModel(store: CoreStore(dir: dir), guard: keys, now: { [unowned self] in clock }) }
+
+    func testSetupUnlockAndLock() async {
+        let m = model()
+        XCTAssertEqual(m.phase, .setup)
+        await m.setup()
+        XCTAssertEqual(m.phase, .unlocked)
+        XCTAssertNil(m.addLink(Data(github.utf8)))
+        XCTAssertEqual(m.accountCount, 1)
+        XCTAssertEqual(m.backupNeed, .first)
+        m.lock()
+        XCTAssertEqual(m.phase, .locked)
+        XCTAssertTrue(m.accounts.isEmpty && m.codes.isEmpty)
+
+        let again = model()
+        XCTAssertEqual(again.phase, .locked)
+        await again.unlock()
+        XCTAssertEqual(again.phase, .unlocked)
+        XCTAssertEqual(again.accounts.map(\.issuer), ["GitHub"])
+        XCTAssertEqual(keys.reasons, ["Unlock Halite Vault"])
+    }
+
+    func testCancellingThePromptLeavesItLockedWithoutAMessage() async {
+        await model().setup()
+        let m = model()
+        keys.unwrapError = .cancelled
+        await m.unlock()
+        XCTAssertEqual(m.phase, .locked)
+        XCTAssertNil(m.status)
+        XCTAssertFalse(m.busy)
+    }
+
+    func testANewFaceMeansTheKeyIsLost() async {
+        await model().setup()
+        let m = model()
+        keys.unwrapError = .invalidated
+        await m.unlock()
+        XCTAssertEqual(m.phase, .keyLost)
+        XCTAssertNotNil(m.status)
+    }
+
+    func testNoPasscodeMeansNoSetup() async {
+        keys.available = .noPasscode
+        let m = model()
+        await m.setup()
+        XCTAssertEqual(m.phase, .setup)
+        XCTAssertEqual(m.status, "Set a passcode for this iPhone first (Settings → Face ID & Passcode).")
+    }
+
+    func testTheNextCodeShowsInTheLastFiveSeconds() async {
+        let m = model()
+        await m.setup()
+        m.addLink(Data(github.utf8))
+        clock = Date(timeIntervalSince1970: 1_000_000_010) // 20 s into its 30 s window: 10 s left
+        m.tick()
+        XCTAssertTrue(m.next.isEmpty)
+        clock = Date(timeIntervalSince1970: 1_000_000_016) // 4 s left
+        m.tick()
+        XCTAssertEqual(m.next.count, 1)
+        XCTAssertNotEqual(m.next.values.first?.digits, m.codes.values.first?.digits)
+    }
+
+    func testSearchFiltersButKeepsTheCount() async {
+        let m = model()
+        await m.setup()
+        m.addLink(Data(github.utf8))
+        m.addLink(Data(bank.utf8))
+        m.search("git")
+        XCTAssertEqual(m.accounts.map(\.issuer), ["GitHub"])
+        XCTAssertEqual(m.accountCount, 2)
+        XCTAssertEqual(Countdown.mainPeriod(m.codes.values.map { Int($0.period) }), 30)
+    }
+
+    func testAutoLockAfterAMinuteAway() async {
+        let m = model()
+        await m.setup()
+        m.onBackground()
+        clock += 59
+        XCTAssertFalse(m.onForeground())
+        XCTAssertEqual(m.phase, .unlocked)
+        m.onBackground()
+        clock += 60
+        XCTAssertTrue(m.onForeground())
+        XCTAssertEqual(m.phase, .locked)
+        XCTAssertTrue(m.lockedAfterAway)
+    }
+
+    func testBackupRestoreAndMerge() async throws {
+        let m = model()
+        await m.setup()
+        m.addLink(Data(github.utf8))
+        let file = try await m.backup(passphrase: Data("correct horse battery".utf8))
+        m.backupDone()
+        XCTAssertEqual(m.backupNeed, .none)
+        XCTAssertTrue(m.shouldOfferReminders(granted: false))
+
+        // Restore onto a new phone.
+        dir = NSTemporaryDirectory() + "vault-" + UUID().uuidString
+        let other = model()
+        let count = try await other.readBackup(file: file, passphrase: Data("correct horse battery".utf8))
+        XCTAssertEqual(count, 1)
+        await other.restore()
+        XCTAssertEqual(other.phase, .unlocked)
+        XCTAssertEqual(other.accounts.map(\.issuer), ["GitHub"])
+
+        // Merging the same backup adds nothing.
+        other.addLink(Data(bank.utf8))
+        _ = try await other.readBackup(file: file, passphrase: Data("correct horse battery".utf8))
+        let merged = try await other.mergeRestored()
+        XCTAssertEqual(merged, Merged(added: 0, alreadyHere: 1))
+        XCTAssertEqual(merged.sentence, "That account was already here.")
+    }
+
+    func testTheFirstBackupsWayOutDeletesTheNewAccounts() async {
+        let m = model()
+        await m.setup()
+        m.addLink(Data(github.utf8))
+        XCTAssertNil(m.deleteUnbackedUp())
+        XCTAssertEqual(m.accountCount, 0)
+    }
+
+    func testStartOverDeletesTheVaultAndTheKey() async {
+        let m = model()
+        await m.setup()
+        await m.startOver()
+        XCTAssertEqual(m.phase, .setup)
+        XCTAssertFalse(keys.hasKey)
+        XCTAssertEqual(model().phase, .setup)
+    }
+
+    func testMergedSentences() {
+        XCTAssertEqual(Merged(added: 0, alreadyHere: 0).sentence, "This backup has no accounts.")
+        XCTAssertEqual(Merged(added: 0, alreadyHere: 3).sentence, "All 3 accounts were already here.")
+        XCTAssertEqual(Merged(added: 1, alreadyHere: 0).sentence, "Added 1 account.")
+        XCTAssertEqual(Merged(added: 2, alreadyHere: 1).sentence, "Added 2 accounts. 1 was already here.")
+    }
+
+    func testReminderIsDueMonthlyOnlyForChanges() {
+        var r = ReminderState()
+        let t = Date(timeIntervalSince1970: 0)
+        XCTAssertFalse(r.due(at: t))
+        r.lastBackupAt = t
+        r.changed = true
+        XCTAssertFalse(r.due(at: t + 29 * 86400))
+        XCTAssertTrue(r.due(at: t + 30 * 86400))
+        r.lastRemindedAt = t + 30 * 86400
+        XCTAssertFalse(r.due(at: t + 31 * 86400))
+    }
+}
