@@ -174,11 +174,14 @@ final class VaultFlowUITests: XCTestCase {
         // About: the version from the shared VERSION file and the core's, Copy in its menu.
         let about = reach(app.descendants(matching: .any)["about-version"], in: app)
         XCTAssertTrue(about.label.hasPrefix("Halite Vault ") && about.label.contains("Core "), about.label)
+        // Copy is checked by the pasteboard's change count: reading the text back would stop on
+        // the system's paste prompt (AboutTests covers the text). The 2 s "Copied" isn't asserted
+        // here: the tap waits for the menu to close first, which on a slow run can take most of
+        // those 2 s (the account rows' "Copied" is checked above, without a menu).
+        let before = UIPasteboard.general.changeCount
         about.press(forDuration: 1)
         app.buttons["Copy"].tap()
-        XCTAssertTrue(app.staticTexts["Copied"].waitForExistence(timeout: 2), "pattern 11, in place")
-        // Reading the text back here would stop on the system's paste prompt; AboutTests covers it.
-        XCTAssertTrue(UIPasteboard.general.hasStrings)
+        XCTAssertGreaterThan(UIPasteboard.general.changeCount, before, "copied")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Core '")).firstMatch.waitForExistence(timeout: 4),
                       "the core line is back after 2 s")
         reach(app.buttons["Licences"], in: app).tap()
