@@ -219,6 +219,7 @@ class AppModelTest {
         t += 1_000
         m.addLink("otpauth://totp/Forge:ops?secret=KRSXG5CTMVRXEZLU".toByteArray())
         assertEquals("only the new account counts", 1, reminders.s.notBackedUp)
+        assertEquals("the banner's count", 1, m.state.value.notBackedUp)
         assertTrue(reminders.s.changed)
 
         m.setRemindersEnabled(false)

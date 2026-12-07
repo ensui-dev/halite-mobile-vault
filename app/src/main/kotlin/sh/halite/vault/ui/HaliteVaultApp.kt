@@ -540,7 +540,7 @@ private fun Unlocked(vm: VaultHost) {
             )
             if (state.backupNeed == BackupNeed.STALE) {
                 ListItem(
-                    headlineContent = { Text("Some accounts aren't in your backup yet.") },
+                    headlineContent = { Text(sh.halite.vault.backupGap(state.notBackedUp)) },
                     trailingContent = { TextButton(onClick = { route = Route.BACKUP }) { Text("Back up") } },
                 )
             }
@@ -1098,7 +1098,7 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
             ListItem(
                 headlineContent = { Text("Backup") },
                 supportingContent = {
-                    Text(if (state.backupNeed == BackupNeed.STALE) "Some accounts aren't in your backup yet." else "An encrypted copy of your accounts, protected by a passphrase.")
+                    Text(if (state.backupNeed == BackupNeed.STALE) sh.halite.vault.backupGap(state.notBackedUp) else "An encrypted copy of your accounts, protected by a passphrase.")
                 },
                 trailingContent = { TextButton(onClick = onBackup) { Text("Back up now") } },
             )
