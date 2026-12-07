@@ -91,6 +91,7 @@
 				A50000000000000000000002 /* Sources */,
 				A50000000000000000000001 /* Frameworks */,
 				A50000000000000000000003 /* Resources */,
+				A50000000000000000000004 /* Bundle licences */,
 			);
 			buildRules = (
 			);
@@ -189,6 +190,29 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A50000000000000000000004 /* Bundle licences */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/.core/licences-rust.json",
+			);
+			name = "Bundle licences";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/licences-rust.json",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# Settings → About → Licences: the core release's notices for its Rust libraries\n# (scripts/fetch-core.sh puts them in .core/, checked against CORE_SHA256SUMS).\n# HaliteUI brings its icons' notices itself.\nset -e\ncp \"${SCRIPT_INPUT_FILE_0}\" \"${SCRIPT_OUTPUT_FILE_0}\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		A50000000000000000000002 /* Sources */ = {

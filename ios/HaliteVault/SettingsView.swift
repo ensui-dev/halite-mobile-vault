@@ -1,0 +1,166 @@
+import HaliteUI
+import SwiftUI
+import VaultModel
+
+/// Settings → Appearance (vault.md §8; D3: the system's by default). Kept on this phone.
+enum Appearance: String, CaseIterable {
+    case system, light, dark
+
+    var label: String {
+        switch self {
+        case .system: "System"
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
+
+    /// For haliteTheme and preferredColorScheme: nil follows the system.
+    var dark: Bool? {
+        switch self {
+        case .system: nil
+        case .light: false
+        case .dark: true
+        }
+    }
+}
+
+/// Settings (vault.md §8), pushed from Accounts' menu.
+struct SettingsView: View {
+    let model: AppModel
+    /// Back to Accounts (after a merge, where the new rows are highlighted).
+    let close: () -> Void
+    @AppStorage("appearance") private var appearance = Appearance.system
+    @Environment(\.haliteColors) private var colors
+    @State private var backingUp = false
+    @State private var restoring = false
+    @State private var deletingAll = false
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(Appearance.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("Appearance")
+            }
+            Section {
+                row("Back up now", detail: model.lastBackupAt.map { "Last backup: \(Backup.dayLine($0))" } ?? "No backup yet") {
+                    backingUp = true
+                }
+                row("Restore from backup file", detail: "Adds the accounts from a backup file.") { restoring = true }
+            }
+            Section {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Auto-lock")
+                    Text("Locks after 1 minute away.").font(HaliteType.detail).foregroundStyle(colors.textMuted)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Section {
+                LabeledContent("Version", value: Self.version)
+                NavigationLink("Licences", value: SettingsRoute.licences)
+            } header: {
+                Text("About")
+            }
+            Section {
+                Button("Delete all accounts and start over…") { deletingAll = true }
+                    .foregroundStyle(colors.danger)
+            }
+        }
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $backingUp) { BackupView(model: model, required: false) { backingUp = false } }
+        .sheet(isPresented: $restoring) {
+            RestoreView(model: model, merging: true) {
+                restoring = false
+                // After a merge, Accounts shows what arrived; after Cancel, nothing was added.
+                if !model.highlighted.isEmpty { close() }
+            }
+        }
+        .deleteAllAlert(isPresented: $deletingAll, count: model.accountCount, model: model)
+    }
+
+    private func row(_ title: String, detail: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).foregroundStyle(colors.actionPrimary)
+                Text(detail).font(HaliteType.detail).foregroundStyle(colors.textMuted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // Read as the action, then its detail ("Back up now, Last backup: 3 November 2026").
+        .accessibilityLabel(title)
+        .accessibilityValue(detail)
+    }
+
+    /// "0.1.0 (1)", from the bundle.
+    static var version: String {
+        let info = Bundle.main.infoDictionary
+        let v = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let b = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(v) (\(b))"
+    }
+}
+
+/// Settings and the screens it pushes, on Accounts' navigation path.
+enum SettingsRoute: Hashable { case settings, licences }
+
+/// Settings → About → Licences: the core's Rust crates (bundled at build time from the pinned
+/// core release) and HaliteUI's icons, through HaliteUI's own list.
+struct LicencesScreen: View {
+    @State private var notices: Result<Notices, Error>?
+
+    var body: some View {
+        Group {
+            switch notices {
+            case .success(let n):
+                LicencesList(notices: n)
+                    .navigationDestination(for: NoticeGroup.self) { LicenceTextView(group: $0, notices: n).navigationTitle($0.name) }
+            case .failure(let e):
+                Text("The licences couldn't be read: \(String(describing: e))").padding()
+            case nil:
+                ProgressView()
+            }
+        }
+        .navigationTitle("Licences")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            notices = await Task.detached { Result { try Notices.load(from: .main) } }.value
+        }
+    }
+}
+
+extension View {
+    /// Deleting every account (DM14): the rare irreversible case, so the person types "delete".
+    /// `count` is nil when the vault can't be opened (the key is lost).
+    func deleteAllAlert(isPresented: Binding<Bool>, count: Int?, model: AppModel) -> some View {
+        modifier(DeleteAllAlert(isPresented: isPresented, count: count, model: model))
+    }
+}
+
+private struct DeleteAllAlert: ViewModifier {
+    @Binding var isPresented: Bool
+    let count: Int?
+    let model: AppModel
+    @State private var typed = ""
+
+    func body(content: Content) -> some View {
+        content.alert(DeleteAll.title(count: count), isPresented: $isPresented) {
+            TextField("Type “delete”", text: $typed)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Delete all accounts", role: .destructive) {
+                typed = ""
+                Task { await model.startOver() }
+            }
+            .disabled(!DeleteAll.confirmed(typed))
+            Button("Cancel", role: .cancel) { typed = "" }
+        } message: {
+            Text("Only a backup file can bring them back. Type “delete” to confirm.")
+        }
+    }
+}

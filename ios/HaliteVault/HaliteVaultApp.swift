@@ -12,6 +12,7 @@ struct HaliteVaultApp: App {
         guard: SecureEnclaveKeyGuard(),
         reminders: DefaultsReminderStore())
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("appearance") private var appearance = Appearance.system
 
     init() {
         // A backup copy left by a share sheet the app was killed under (BackupView.share).
@@ -21,7 +22,8 @@ struct HaliteVaultApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(model: model)
-                .haliteTheme(.vault)
+                .haliteTheme(.vault, dark: appearance.dark)
+                .preferredColorScheme(appearance.dark.map { $0 ? .dark : .light })
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -110,7 +112,6 @@ struct LockedView: View {
 struct KeyLostView: View {
     let model: AppModel
     @State private var confirmingStartOver = false
-    @State private var typed = ""
     @State private var restoring = false
 
     var body: some View {
@@ -123,16 +124,7 @@ struct KeyLostView: View {
                 .buttonStyle(.halite(.secondary))
         }
         .sheet(isPresented: $restoring) { RestoreView(model: model, merging: false) { restoring = false } }
-        .alert("Delete all accounts from this iPhone?", isPresented: $confirmingStartOver) {
-            TextField("Type “delete”", text: $typed)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            Button("Delete all accounts", role: .destructive) { Task { await model.startOver() } }
-                .disabled(typed.trimmingCharacters(in: .whitespaces).lowercased() != "delete")
-            Button("Cancel", role: .cancel) { typed = "" }
-        } message: {
-            Text("Only a backup file can bring them back. Type “delete” to confirm.")
-        }
+        .deleteAllAlert(isPresented: $confirmingStartOver, count: nil, model: model)
     }
 }
 

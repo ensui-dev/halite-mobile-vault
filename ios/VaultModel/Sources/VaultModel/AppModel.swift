@@ -31,6 +31,8 @@ public final class AppModel {
     public private(set) var backupNeed: BackupNeed = .none
     /// Accounts not in the last backup (for the stale banner's sentence).
     public private(set) var notBackedUp = 0
+    /// When the last backup was saved or restored from (Settings → Back up now); nil = never.
+    public private(set) var lastBackupAt: Date?
     /// Accounts in the vault (the list may be filtered by the search).
     public private(set) var accountCount = 0
     /// The last lock was the 1-minute auto-lock (the lock screen says so).
@@ -82,6 +84,7 @@ public final class AppModel {
             let notBackedUp = all.filter { !r.backedUp.contains($0.id) }.count
             let changed = need != .none
             self.notBackedUp = notBackedUp
+            lastBackupAt = r.lastBackupAt
             if r.changed != changed || r.notBackedUp != notBackedUp {
                 r.changed = changed
                 r.notBackedUp = notBackedUp
