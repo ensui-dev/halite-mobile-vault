@@ -6,6 +6,7 @@ import VaultModel
 /// shared Rust core (HaliteCore) and the suite's design (HaliteUI).
 @main
 struct HaliteVaultApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = AppModel(
         store: CoreStore(dir: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("vault", isDirectory: true).path),
@@ -56,6 +57,11 @@ struct RootView: View {
         // the cover, never the codes or a shown passphrase. The Locked screen has nothing to
         // hide and stays visible behind the system's unlock prompt (which makes the app inactive).
         .overlay { if scenePhase != .active && model.phase != .locked { PrivacyCover() } }
+        // A quick action with no vault to open (not set up, or the key lost) just opens the app
+        // here; it isn't kept for later.
+        .task(id: QuickActions.shared.pending) {
+            if model.phase == .setup || model.phase == .keyLost { _ = QuickActions.shared.take() }
+        }
         // The backup reminder follows the model's plan (DM9).
         .task(id: model.reminderPlan) { await ReminderNotifications.schedule(model.reminderPlan) }
         .task(id: scenePhase) {

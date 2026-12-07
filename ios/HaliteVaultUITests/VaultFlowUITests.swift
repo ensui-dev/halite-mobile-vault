@@ -188,6 +188,23 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Show code for GitHub"].exists)
         XCTAssertTrue(app.buttons["Hide code for GitHub"].exists, "eye-slash hides it early")
         XCTAssertTrue(app.staticTexts["••• •••"].waitForExistence(timeout: 12), "hidden again after 10 s")
+
+        // Home Screen quick actions (vault.md §9): no camera here, so only Search accounts.
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let icon = springboard.icons["Halite Vault"]
+        XCTAssertTrue(icon.waitForExistence(timeout: 5))
+        icon.press(forDuration: 1.5)
+        XCTAssertTrue(springboard.buttons["Search accounts"].waitForExistence(timeout: 5))
+        XCTAssertFalse(springboard.buttons["Scan a QR code"].exists, "Scan only with a camera")
+        snapshot("2f-quick-actions")
+        springboard.buttons["Search accounts"].tap()
+        // Behind the lock: away for over a minute (the Home Screen steps are slow), the app
+        // locks first, and the search opens after the unlock.
+        if app.staticTexts["Halite Vault is locked"].waitForExistence(timeout: 3) { matchFace() }
+        let search = app.searchFields["Search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the search field is focused")
     }
 
     /// Opens Settings from the menu, with one tap each: no retries, since a person gets none.
