@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# The App Store screenshots (vault.md §12), on a Mac with Xcode:
+#   ios/scripts/app-store-screenshots.sh [output folder, default build/app-store-screenshots]
+# Runs the AppStoreScreenshots UI test (a Debug build on a throwaway demo vault, never the real
+# one) on the 6.9" simulator in en-GB, light, default text size, status bar at 9:41 with full
+# signal and battery and no carrier, then composes each capture into a 1320 × 2868 PNG with its
+# caption (compose-app-store-screenshot.swift).
+#
+# §12's frame 2 (the AutoFill sheet over Safari on birchcode.example) isn't made: the simulator
+# can't open birchcode.example without changing the Mac's name resolution, and §12 drops a frame
+# that can't be captured for real rather than mock it.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+OUT=${1:-build/app-store-screenshots}
+NAME="iPhone 17 Pro Max"
+D=$(xcrun simctl list devices available | grep -m1 -F "$NAME (" | grep -oE "[0-9A-F-]{36}")
+[ -n "$D" ] || { echo "No $NAME simulator: add one in Xcode › Devices and Simulators." >&2; exit 1; }
+MASK=$(plutil -extract framebufferMask raw \
+  "/Library/Developer/CoreSimulator/Profiles/DeviceTypes/$NAME.simdevicetype/Contents/Resources/profile.plist")
+MASK="/Library/Developer/CoreSimulator/Profiles/DeviceTypes/$NAME.simdevicetype/Contents/Resources/$MASK.pdf"
+
+xcrun simctl boot "$D" 2>/dev/null || true
+xcrun simctl bootstatus "$D" -b >/dev/null
+# Face ID enrolled, so Locked says "Unlock with Face ID or your passcode." (no face is matched:
+# the demo vault never opens again once locked).
+xcrun simctl spawn "$D" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
+xcrun simctl spawn "$D" notifyutil -p com.apple.BiometricKit.enrollmentChanged
+xcrun simctl ui "$D" appearance light
+xcrun simctl ui "$D" content_size large
+xcrun simctl status_bar "$D" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
+  --cellularMode active --cellularBars 4 --operatorName "" --batteryState discharging --batteryLevel 100
+trap 'xcrun simctl status_bar "$D" clear' EXIT
+xcrun simctl uninstall "$D" sh.halite.vault 2>/dev/null || true
+
+RESULT=build/app-store-screenshots.xcresult
+rm -rf "$RESULT" "$OUT" build/app-store-captures
+X=(-project HaliteVault.xcodeproj -scheme HaliteVault -configuration Debug -destination "id=$D" -derivedDataPath build/dd)
+xcodebuild build-for-testing "${X[@]}"
+# TEST_RUNNER_ variables reach the test process without the prefix.
+TEST_RUNNER_HALITE_APP_STORE_SCREENSHOTS=1 xcodebuild test-without-building "${X[@]}" \
+  -resultBundlePath "$RESULT" -only-testing:HaliteVaultUITests/AppStoreScreenshots/testAppStoreScreenshots
+
+mkdir -p build/app-store-captures "$OUT"
+xcrun xcresulttool export attachments --path "$RESULT" --output-path build/app-store-captures >/dev/null
+# manifest.json names each exported file after its attachment ("1-accounts" and so on).
+captures() {
+  python3 - "$1" <<'EOF'
+import json, sys
+for test in json.load(open(sys.argv[1] + "/manifest.json")):
+    for a in test["attachments"]:
+        print(a["suggestedHumanReadableName"].split("_")[0] + "\t" + a["exportedFileName"])
+EOF
+}
+compose() { # name caption
+  local file
+  file=$(captures build/app-store-captures | awk -F'\t' -v n="$1" '$1 == n { print $2; exit }')
+  [ -n "$file" ] || { echo "The test made no $1 capture." >&2; exit 1; }
+  swift scripts/compose-app-store-screenshot.swift "build/app-store-captures/$file" "$2" "$MASK" "$OUT/$1.png"
+}
+compose 1-accounts "Your codes, on your iPhone"
+compose 3-add "Scan, paste or type to add"
+compose 4-backup "Encrypted backups that you keep"
+compose 5-locked "Opens with Face ID or passcode"
+echo "Screenshots in $OUT (frame 2 dropped: see the top of this script)."

@@ -7,12 +7,7 @@ import VaultModel
 @main
 struct HaliteVaultApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var model = AppModel(
-        store: CoreStore(dir: VaultFolder.location().path),
-        guard: SecureEnclaveKeyGuard(),
-        reminders: DefaultsReminderStore(),
-        autoFill: SystemAutoFillIdentities(),
-        flags: GroupFlags())
+    @State private var model = AppModel.forApp()
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("appearance") private var appearance = Appearance.system
 
@@ -36,6 +31,22 @@ struct HaliteVaultApp: App {
             default: break
             }
         }
+    }
+}
+
+extension AppModel {
+    /// The vault in the App Group, behind the Secure Enclave key; in a Debug build run by the App
+    /// Store screenshot test, the throwaway demo vault instead (DemoVault).
+    @MainActor static func forApp() -> AppModel {
+        #if DEBUG
+        if let demo = DemoVault.model() { return demo }
+        #endif
+        return AppModel(
+            store: CoreStore(dir: VaultFolder.location().path),
+            guard: SecureEnclaveKeyGuard(),
+            reminders: DefaultsReminderStore(),
+            autoFill: SystemAutoFillIdentities(),
+            flags: GroupFlags())
     }
 }
 
