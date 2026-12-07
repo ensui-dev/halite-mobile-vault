@@ -174,11 +174,14 @@ final class VaultFlowUITests: XCTestCase {
         // About: the version from the shared VERSION file and the core's, Copy in its menu.
         let about = reach(app.descendants(matching: .any)["about-version"], in: app)
         XCTAssertTrue(about.label.hasPrefix("Halite Vault ") && about.label.contains("Core "), about.label)
+        // Copy is checked by the pasteboard's change count: reading the text back would stop on
+        // the system's paste prompt (AboutTests covers the text). The 2 s "Copied" isn't asserted
+        // here: the tap waits for the menu to close first, which on a slow run can take most of
+        // those 2 s (the account rows' "Copied" is checked above, without a menu).
+        let before = UIPasteboard.general.changeCount
         about.press(forDuration: 1)
         app.buttons["Copy"].tap()
-        XCTAssertTrue(app.staticTexts["Copied"].waitForExistence(timeout: 2), "pattern 11, in place")
-        // Reading the text back here would stop on the system's paste prompt; AboutTests covers it.
-        XCTAssertTrue(UIPasteboard.general.hasStrings)
+        XCTAssertGreaterThan(UIPasteboard.general.changeCount, before, "copied")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Core '")).firstMatch.waitForExistence(timeout: 4),
                       "the core line is back after 2 s")
         reach(app.buttons["Licences"], in: app).tap()
@@ -305,6 +308,28 @@ final class VaultFlowUITests: XCTestCase {
         app.textFields["Setup key"].typeText("krsx g5ct mvrx ezlu")
         app.navigationBars["Enter a setup key"].buttons["Add"].tap()
         XCTAssertTrue(app.staticTexts["Bank"].waitForExistence(timeout: 10))
+
+        // §10 at the largest accessibility size, codes hidden: the rows stack, with [Show] beside
+        // the code. Relaunched with both set, then back as it was.
+        app.terminate()
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "-hide-codes", "YES"]
+        app.launch()
+        if app.staticTexts["Halite Vault is locked"].waitForExistence(timeout: 5) { matchFace() }
+        // The backup banner comes first, its [Back up] under the sentence; then the rows.
+        let backUp = app.buttons["Back up"]
+        XCTAssertTrue(backUp.waitForExistence(timeout: 30), "unlocked, with the banner")
+        XCTAssertTrue(backUp.isHittable)
+        Thread.sleep(forTimeInterval: 2)   // the simulator's Face ID overlay fades out after the unlock
+        snapshot("9a-ax5-banner")
+        let show = reach(app.buttons["Show code for GitHub"], in: app)
+        XCTAssertTrue(show.isHittable, "codes hidden, [Show] beside the code")
+        snapshot("9a-ax5-rows")
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        if app.staticTexts["Halite Vault is locked"].waitForExistence(timeout: 5) { matchFace() }
+        XCTAssertTrue(app.staticTexts["Bank"].waitForExistence(timeout: 30))
+
         openSettings(app)
         reach(app.buttons["Check backup file"], in: app).tap()
         XCTAssertTrue(app.navigationBars["Check backup file"].waitForExistence(timeout: 5))
