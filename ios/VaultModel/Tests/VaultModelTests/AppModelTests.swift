@@ -204,6 +204,7 @@ final class AppModelTests: XCTestCase {
                 XCTFail("a wrong passphrase opened the backup")
             } catch {
                 XCTAssertTrue(isWrongPassphrase(error))
+                XCTAssertEqual(describe(error), "That passphrase doesn't open this backup.")
             }
             XCTAssertEqual(m.restoreHint != nil, attempt >= 2, "attempt \(attempt)")
         }
@@ -213,7 +214,11 @@ final class AppModelTests: XCTestCase {
         _ = try? await m.readBackup(file: file, passphrase: Data("wrong passphrase!".utf8))
         XCTAssertNil(m.restoreHint, "one wrong passphrase on the new file")
         // Another kind of error doesn't count.
-        _ = try? await m.readBackup(file: Data("not a backup at all".utf8), passphrase: Data("wrong passphrase!".utf8))
+        do {
+            _ = try await m.readBackup(file: Data("not a backup at all".utf8), passphrase: Data("wrong passphrase!".utf8))
+        } catch {
+            XCTAssertEqual(describe(error), "That file isn't a Halite Vault backup.")
+        }
         XCTAssertNil(m.restoreHint)
     }
 
@@ -242,7 +247,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(message!.contains("CoreError"), message!)
         XCTAssertFalse(message!.contains("message:"), message!)
         m.addLink(Data(github.utf8))
-        XCTAssertEqual(m.addLink(Data(github.utf8)), "This account is already in the list.")
+        XCTAssertEqual(m.addLink(Data(github.utf8)), "This account is already in Halite Vault.")
     }
 
     func testMergedSentences() {

@@ -83,6 +83,16 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Delete GitHub…"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
+        // Swipe reveals Edit only, never a delete (vault.md §3).
+        XCTAssertTrue(app.staticTexts["GitHub"].waitForExistence(timeout: 5))
+        app.staticTexts["GitHub"].swipeLeft()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Delete"].exists)
+        snapshot("2b-swipe-edit")
+        app.buttons["Edit"].tap()
+        XCTAssertTrue(app.buttons["Delete GitHub…"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
         app.navigationBars["Accounts"].buttons["More"].tap()
         app.buttons["Lock now"].tap()
         XCTAssertTrue(app.staticTexts["Halite Vault is locked"].waitForExistence(timeout: 5))
