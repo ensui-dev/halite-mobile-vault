@@ -19,6 +19,7 @@ struct AccountsView: View {
     @State private var editing: AccountInfo?
     @State private var copied: UInt64?
     @Environment(\.haliteColors) private var colors
+    @Environment(\.colorScheme) private var colorScheme
 
     private var mainPeriod: Int { Countdown.mainPeriod(model.codes.values.map { Int($0.period) }) }
 
@@ -128,7 +129,8 @@ struct AccountsView: View {
                 Button("Edit", systemImage: "pencil") { editing = account }
             }
             .swipeActions(edge: .trailing) {
-                Button("Edit") { editing = account }
+                Button { editing = account } label: { Label("Edit", systemImage: "pencil") }
+                    .tint(SwipeTint.primary.color(colors, dark: colorScheme == .dark))
             }
             .accessibilityAction(named: "Copy code") { copy(account) }
             .accessibilityAction(named: "Edit") { editing = account }

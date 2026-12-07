@@ -10,7 +10,10 @@ let package = Package(
     products: [.library(name: "VaultModel", targets: ["VaultModel"])],
     dependencies: [.package(path: "../.core/src/apple")],
     targets: [
-        .target(name: "VaultModel", dependencies: [.product(name: "HaliteCore", package: "apple")]),
+        .target(name: "VaultModel", dependencies: [
+            .product(name: "HaliteCore", package: "apple"),
+            .product(name: "HaliteUI", package: "apple"),
+        ]),
         .testTarget(name: "VaultModelTests", dependencies: ["VaultModel"]),
     ]
 )
