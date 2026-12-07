@@ -125,9 +125,20 @@ final class AppModelTests: XCTestCase {
     func testNoPasscodeMeansNoSetup() async {
         keys.available = .noPasscode
         let m = model()
+        XCTAssertFalse(m.needsPasscode, "not shown before Get started")
         await m.setup()
         XCTAssertEqual(m.phase, .setup)
-        XCTAssertEqual(m.status, "Set a passcode for this iPhone first (Settings → Face ID & Passcode).")
+        XCTAssertTrue(m.needsPasscode)
+        XCTAssertNil(m.status, "the screen says it")
+        m.passcodeCheck()
+        XCTAssertTrue(m.needsPasscode, "still no passcode")
+        keys.available = .ready
+        m.passcodeCheck()
+        XCTAssertFalse(m.needsPasscode, "leaves by itself once a passcode is set")
+
+        keys.available = .noPasscode
+        XCTAssertFalse(m.passcodeReady(), "Restore goes through it too")
+        XCTAssertTrue(m.needsPasscode)
     }
 
     func testTheNextCodeShowsInTheLastFiveSeconds() async {

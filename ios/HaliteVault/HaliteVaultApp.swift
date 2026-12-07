@@ -28,7 +28,9 @@ struct HaliteVaultApp: App {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background: model.onBackground()
-            case .active: model.onForeground()
+            case .active:
+                model.onForeground()
+                model.passcodeCheck()
             default: break
             }
         }
@@ -43,6 +45,7 @@ struct RootView: View {
     var body: some View {
         Group {
             switch model.phase {
+            case .setup where model.needsPasscode, .keyLost where model.needsPasscode: PasscodeNeededView()
             case .setup: WelcomeView(model: model)
             case .locked: LockedView(model: model)
             case .keyLost: KeyLostView(model: model)
@@ -93,11 +96,28 @@ struct WelcomeView: View {
             Button { Task { await model.setup() } } label: { Text("Get started").frame(maxWidth: .infinity) }
                 .buttonStyle(.halite(.primary))
                 .disabled(model.busy)
-            Button { restoring = true } label: { Text("Restore from backup file").frame(maxWidth: .infinity) }
+            Button { if model.passcodeReady() { restoring = true } } label: { Text("Restore from backup file").frame(maxWidth: .infinity) }
                 .buttonStyle(.halite(.secondary))
                 .disabled(model.busy)
         }
         .sheet(isPresented: $restoring) { RestoreView(model: model, merging: false) { restoring = false } }
+    }
+}
+
+/// No passcode (vault.md §1, pattern 17): shown once [Get started] or [Restore from backup file]
+/// finds none; it leaves by itself when the person comes back with one set.
+struct PasscodeNeededView: View {
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        CenteredMessage(icon: .lock, title: "Set a passcode to use Halite Vault",
+                        text: "Halite Vault keeps your codes behind your iPhone's passcode.",
+                        detail: nil, status: nil) {
+            Button {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            } label: { Text("Open settings").frame(maxWidth: .infinity) }
+                .buttonStyle(.halite(.primary))
+        }
     }
 }
 
@@ -109,7 +129,10 @@ struct LockedView: View {
         CenteredMessage(icon: .lock, title: "Halite Vault is locked",
                         text: model.lockedAfterAway ? "Locked after 1 minute away." : nil, detail: nil,
                         status: model.status) {
-            Button { Task { await model.unlock() } } label: { Text("Unlock").frame(maxWidth: .infinity) }
+            // The system prompt is up while busy (vault.md §1).
+            Button { Task { await model.unlock() } } label: {
+                Text(model.busy ? "Waiting for you to confirm…" : "Unlock").frame(maxWidth: .infinity)
+            }
                 .buttonStyle(.halite(.primary))
                 .disabled(model.busy)
         }
@@ -127,7 +150,7 @@ struct KeyLostView: View {
         CenteredMessage(icon: .lock, title: "Restore your accounts",
                         text: "This iPhone's passcode was removed, so the key that opens your accounts was deleted. Set a passcode, then restore them from your backup file.",
                         detail: nil, status: nil) {
-            Button { restoring = true } label: { Text("Restore from backup file").frame(maxWidth: .infinity) }
+            Button { if model.passcodeReady() { restoring = true } } label: { Text("Restore from backup file").frame(maxWidth: .infinity) }
                 .buttonStyle(.halite(.primary))
             Button { confirmingStartOver = true } label: { Text("Delete all accounts and start over…").frame(maxWidth: .infinity) }
                 .buttonStyle(.halite(.secondary))
