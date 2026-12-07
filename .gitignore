@@ -6,3 +6,9 @@ local.properties
 *.aab
 *.keystore
 *.jks
+# iOS: the fetched core (ios/scripts/fetch-core.sh) and build products
+/ios/.core/
+/ios/build/
+/ios/VaultModel/.build/
+xcuserdata/
+*.xcuserstate
