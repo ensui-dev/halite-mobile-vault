@@ -8,12 +8,11 @@ import VaultModel
 /// The data key is ECIES-encrypted to its public key (no prompt needed); decrypting needs the
 /// private key, which the Enclave uses only after Face ID, Touch ID or the passcode, every time.
 ///
-/// D30 (new biometrics invalidate the key, as on Android): with the passcode allowed as an
-/// alternative, iOS would keep the key usable through the passcode after Face ID changes. So the
-/// biometry state is recorded when the key is made (in the keychain, this device only, like
-/// the key), and any change deletes the key: the person
-/// restores from the backup. Removing the passcode deletes the key by itself
-/// (kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly).
+/// DM29: the key survives changes to the enrolled faces or fingers (.biometryAny); only removing
+/// the passcode deletes it, which iOS does by itself (kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly).
+/// The biometry state is recorded (in the keychain, this device only, like the key) only to notice
+/// a change: then that unlock asks for the passcode rather than a face or finger, and Accounts
+/// warns once.
 ///
 /// The simulator has no Secure Enclave, so there the key is a software key in the keychain;
 /// only for development.
@@ -42,9 +41,9 @@ final class SecureEnclaveKeyGuard: KeyGuard, @unchecked Sendable {
         deleteKey()
         var cfError: Unmanaged<CFError>?
         #if targetEnvironment(simulator)
-        let flags: SecAccessControlCreateFlags = [.biometryCurrentSet, .or, .devicePasscode]
+        let flags: SecAccessControlCreateFlags = [.biometryAny, .or, .devicePasscode]
         #else
-        let flags: SecAccessControlCreateFlags = [.privateKeyUsage, .biometryCurrentSet, .or, .devicePasscode]
+        let flags: SecAccessControlCreateFlags = [.privateKeyUsage, .biometryAny, .or, .devicePasscode]
         #endif
         guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, flags, &cfError) else {
             throw cfError!.takeRetainedValue() as Error
@@ -84,23 +83,27 @@ final class SecureEnclaveKeyGuard: KeyGuard, @unchecked Sendable {
         return wrapped as Data
     }
 
-    func unwrap(_ wrapped: Data, reason: String) throws -> Data {
-        // D30: Face ID or Touch ID changed since the key was made → the key is gone.
-        if loadBiometryState() != Self.biometryState() {
-            deleteKey()
-            throw KeyGuardError.invalidated
-        }
+    func unwrap(_ wrapped: Data, reason: String) throws -> Unwrapped {
+        guard keyExists() else { throw KeyGuardError.noKey }
+        let current = Self.biometryState()
+        let changed = biometryChanged(recorded: loadBiometryState(), current: current)
         // Ask first, with the system prompt, then hand the authenticated context to the key: the
-        // Enclave accepts it (deviceOwnerAuthentication satisfies biometry-or-passcode) without
-        // asking again. Asking explicitly also makes the simulator's software key prompt.
+        // Enclave accepts it without asking again. Asking explicitly also makes the simulator's
+        // software key prompt. After a change, the passcode only (DM29).
         let context = LAContext()
-        try Self.authenticate(context, reason: reason)
+        if changed {
+            try Self.authenticateWithPasscode(context, reason: reason)
+        } else {
+            try Self.authenticate(context, reason: reason)
+        }
         guard let key = try privateKey(context: context) else { throw KeyGuardError.noKey }
         var cfError: Unmanaged<CFError>?
         guard let data = SecKeyCreateDecryptedData(key, algorithm, wrapped as CFData, &cfError) else {
             throw Self.map(cfError!.takeRetainedValue() as Error)
         }
-        return data as Data
+        // The new faces or fingers are the reference from now on, so the warning shows once.
+        if changed { try? saveBiometryState(current) }
+        return Unwrapped(dataKey: data as Data, biometryChanged: changed)
     }
 
     private func privateKey(context: LAContext?) throws -> SecKey? {
@@ -122,7 +125,7 @@ final class SecureEnclaveKeyGuard: KeyGuard, @unchecked Sendable {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: biometryStateAccount]
     }
 
-    /// Saved with the key; none when the phone has no Face ID or Touch ID enrolled.
+    /// Saved with the key and after a change; none when no Face ID or Touch ID is enrolled.
     private func saveBiometryState(_ state: Data?) throws {
         SecItemDelete(biometryStateQuery() as CFDictionary)
         guard let state else { return }
@@ -157,6 +160,28 @@ final class SecureEnclaveKeyGuard: KeyGuard, @unchecked Sendable {
         }
         done.wait()
         if let failure { throw map(failure) }
+    }
+
+    /// The passcode, not a face or finger: the system's passcode prompt for an access rule that
+    /// allows only the passcode. The simulator can't evaluate access rules (LAError -1020, "not
+    /// supported on iOS Simulator"), so there it's the usual prompt.
+    private static func authenticateWithPasscode(_ context: LAContext, reason: String) throws {
+        #if targetEnvironment(simulator)
+        try authenticate(context, reason: reason)
+        #else
+        var cfError: Unmanaged<CFError>?
+        guard let passcodeOnly = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, [.devicePasscode], &cfError) else {
+            throw cfError!.takeRetainedValue() as Error
+        }
+        let done = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var failure: Error?
+        context.evaluateAccessControl(passcodeOnly, operation: .useItem, localizedReason: reason) { ok, error in
+            if !ok { failure = error ?? KeyGuardError.cancelled }
+            done.signal()
+        }
+        done.wait()
+        if let failure { throw map(failure) }
+        #endif
     }
 
     /// The person dismissing the prompt is not an error to show.

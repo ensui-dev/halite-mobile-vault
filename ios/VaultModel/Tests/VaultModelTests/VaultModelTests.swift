@@ -71,6 +71,27 @@ final class RevealTests: XCTestCase {
     }
 }
 
+final class BiometryChangeTests: XCTestCase {
+    let a = Data([1, 2, 3]), b = Data([4, 5, 6])
+
+    func testTheSameFacesAreNoChange() {
+        XCTAssertFalse(biometryChanged(recorded: a, current: a))
+        XCTAssertFalse(biometryChanged(recorded: nil, current: nil))
+    }
+
+    func testRemovingFaceIDEntirelyIsNoChange() {
+        XCTAssertFalse(biometryChanged(recorded: a, current: nil))
+    }
+
+    func testAddingBiometricsIsAChange() {
+        XCTAssertTrue(biometryChanged(recorded: nil, current: a))
+    }
+
+    func testOtherFacesAreAChange() {
+        XCTAssertTrue(biometryChanged(recorded: a, current: b))
+    }
+}
+
 final class MaskedTests: XCTestCase {
     func testDotsKeepTheGrouping() {
         XCTAssertEqual(Masked.code("123 456"), "••• •••")

@@ -40,6 +40,9 @@ public final class AppModel {
     /// Under Restore's error, from the second wrong passphrase on the same file (vault.md §7).
     public private(set) var restoreHint: String?
     @ObservationIgnored private var wrongPassphrases = 0
+    /// Face ID or Touch ID changed since the last unlock (DM29): Accounts warns once, until
+    /// dismissed or locked.
+    public private(set) var biometryWarning = false
     /// A one-off sentence for Accounts ("Restored 3 accounts."), until `noticeShown()`.
     public private(set) var notice: String?
     /// Accounts just added, shown with a fading highlight until `highlightShown()`.
@@ -125,7 +128,7 @@ public final class AppModel {
         busy = false
         switch error {
         case KeyGuardError.cancelled: status = nil
-        case KeyGuardError.invalidated, KeyGuardError.noKey:
+        case KeyGuardError.noKey:
             phase = .keyLost
             status = describe(error)
         default: status = describe(error)
@@ -171,13 +174,14 @@ public final class AppModel {
     public func unlock() async {
         await guardedBusy {
             let g = guardKey, s = SendableStore(store)
-            let v = try await Task.detached {
+            let (v, changed) = try await Task.detached {
                 let wrapped = try s.store.wrappedKey()
-                var key = try g.unwrap(wrapped, reason: "Unlock Halite Vault")
-                defer { key.resetBytes(in: 0..<key.count) }
-                return SendableVault(try s.store.open(dataKey: key))
+                var u = try g.unwrap(wrapped, reason: "Unlock Halite Vault")
+                defer { u.dataKey.resetBytes(in: 0..<u.dataKey.count) }
+                return (SendableVault(try s.store.open(dataKey: u.dataKey)), u.biometryChanged)
             }.value
             opened(v.vault)
+            biometryWarning = changed
         }
     }
 
@@ -196,6 +200,7 @@ public final class AppModel {
         backupNeed = .none
         notBackedUp = 0
         notice = nil
+        biometryWarning = false
         status = nil
         busy = false
         lockedAfterAway = afterAway
@@ -266,6 +271,8 @@ public final class AppModel {
     public func highlightShown() { highlighted = [] }
 
     public func noticeShown() { notice = nil }
+
+    public func dismissBiometryWarning() { biometryWarning = false }
 
     // MARK: Backup and restore
 

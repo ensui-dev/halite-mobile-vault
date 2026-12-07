@@ -61,7 +61,7 @@ struct BackupView: View {
             Section {
                 Text("Saves an encrypted copy of your accounts. Keep it somewhere other than this phone.")
                 if required {
-                    Text("This is needed once, now: if Face ID or Touch ID changes on this iPhone, or its passcode is removed, your accounts can only come back from a backup.")
+                    Text("This is needed once, now: if this iPhone's passcode is removed, your accounts can only come back from a backup.")
                 }
             }
             Section {
@@ -198,12 +198,30 @@ struct BackupView: View {
                 Text(outcome.detail).font(HaliteType.body).foregroundStyle(colors.textMuted)
             }
             .accessibilityElement(children: .combine)
+            if case .saved = outcome {
+                PasscodeWarning(text: "Removing this iPhone's passcode deletes the key to your accounts. This file and its passphrase are then the only way back.")
+            }
             Spacer()
             Button { done() } label: { Text("Done").frame(maxWidth: .infinity) }
                 .buttonStyle(.halite(.primary))
         }
         .padding(24)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// DM29's warning (pattern 17 style): removing the passcode loses the key.
+struct PasscodeWarning: View {
+    let text: String
+    @Environment(\.haliteColors) private var colors
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            HaliteIconView(.warning, size: 20).foregroundStyle(colors.warning).accessibilityHidden(true)
+            Text(text).font(HaliteType.body).foregroundStyle(colors.textDefault)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
