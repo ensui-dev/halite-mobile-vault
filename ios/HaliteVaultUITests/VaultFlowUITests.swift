@@ -62,6 +62,9 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertTrue(panelSave.waitForExistence(timeout: 30), "the save panel opens")
         snapshot("4-save-panel")
         panelSave.tap()
+        // A backup from an earlier run of the test has today's name too.
+        let replace = app.buttons["Replace"].firstMatch
+        if replace.waitForExistence(timeout: 3) { replace.tap() }
         XCTAssertTrue(app.staticTexts["Backup saved"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'halite-backup-' AND label ENDSWITH '.halb, 1 account.'")).firstMatch.exists)
         snapshot("5-saved")

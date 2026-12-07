@@ -72,4 +72,18 @@ final class BackupFormTests: XCTestCase {
         XCTAssertEqual(backupFailure("iCloud Drive is off"), "Couldn't save the backup: iCloud Drive is off.")
         XCTAssertEqual(backupFailure("URL refused."), "Couldn't save the backup: URL refused.")
     }
+
+    func testShareCopiesAreSwept() throws {
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("share-test-" + UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let copy = try ShareFolder.file(named: "halite-backup-2026-12-07.halb", in: tmp)
+        try Data("encrypted".utf8).write(to: copy)
+        XCTAssertEqual(copy.deletingLastPathComponent().standardizedFileURL, ShareFolder.url(in: tmp).standardizedFileURL)
+        let mode = try FileManager.default.attributesOfItem(atPath: ShareFolder.url(in: tmp).path)[.posixPermissions] as? NSNumber
+        XCTAssertEqual(mode?.intValue, 0o700)
+        ShareFolder.sweep(in: tmp)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ShareFolder.url(in: tmp).path))
+        ShareFolder.sweep(in: tmp) // nothing left: no error
+    }
 }

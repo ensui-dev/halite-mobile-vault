@@ -22,6 +22,27 @@ public enum Backup {
     }
 }
 
+/// Where Share… puts its temporary copy of the backup. The copy is deleted when the share sheet
+/// closes; if the app is killed with the sheet open, the next launch or the next Back up sweeps
+/// it (encrypted, but it shouldn't linger).
+public enum ShareFolder {
+    public static func url(in tmp: URL = FileManager.default.temporaryDirectory) -> URL {
+        tmp.appendingPathComponent("share", isDirectory: true)
+    }
+
+    /// The share copy for `name`, in a fresh folder.
+    public static func file(named name: String, in tmp: URL = FileManager.default.temporaryDirectory) throws -> URL {
+        let dir = url(in: tmp)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return dir.appendingPathComponent(name)
+    }
+
+    /// Deletes every leftover share copy.
+    public static func sweep(in tmp: URL = FileManager.default.temporaryDirectory) {
+        try? FileManager.default.removeItem(at: url(in: tmp))
+    }
+}
+
 /// The passphrase, its repeat and the acknowledgement.
 public struct BackupForm: Equatable, Sendable {
     /// Changing either passphrase unticks the acknowledgement: it was for a different passphrase.

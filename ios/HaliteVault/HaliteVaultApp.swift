@@ -13,6 +13,11 @@ struct HaliteVaultApp: App {
         reminders: DefaultsReminderStore())
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        // A backup copy left by a share sheet the app was killed under (BackupView.share).
+        ShareFolder.sweep()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView(model: model)

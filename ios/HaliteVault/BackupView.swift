@@ -38,6 +38,8 @@ struct BackupView: View {
             }
         }
         .interactiveDismissDisabled(required || working)
+        // A copy left by a share sheet the app was killed under.
+        .onAppear { ShareFolder.sweep() }
         .fileExporter(isPresented: $exporting, document: document, contentType: .data, defaultFilename: name) { result in
             document = nil
             switch result {
@@ -157,10 +159,9 @@ struct BackupView: View {
     /// The system share sheet, with the file under its backup name. The copy made for it is
     /// deleted once the sheet closes.
     private func share(_ file: Data) {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("share", isDirectory: true)
-        let url = dir.appendingPathComponent(name)
+        let url: URL
         do {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            url = try ShareFolder.file(named: name)
             try file.write(to: url, options: [.atomic, .completeFileProtection])
         } catch {
             self.error = backupFailure(error.localizedDescription)
