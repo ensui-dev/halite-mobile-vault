@@ -137,6 +137,49 @@ final class CoreVault: OpenVault {
 /// device-to-device transfer honours the flag, but the key is this-device-only, so a transferred
 /// vault couldn't be opened anyway.
 public enum VaultFolder {
+    /// The App Group that holds the vault's folder (vault.md §9a: the AutoFill extension reads it).
+    public static let appGroup = "group.sh.halite.vault"
+
+    /// Where the vault lives: in the App Group's container when the app has it, otherwise (no
+    /// entitlement, e.g. an unsigned build) where it always was. A folder left at the old place
+    /// is moved over first (`move`).
+    public static func location(files: FileManager = .default) -> URL {
+        let old = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("vault", isDirectory: true)
+        guard let group = files.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else { return old }
+        let new = group.appendingPathComponent("Library/Application Support/vault", isDirectory: true)
+        return resolve(old: old, new: new, files: files)
+    }
+
+    /// Moves `old` to `new` if it can, then says where the vault is: the old folder while it's
+    /// still there and the new one is missing or empty (the move failed), so a vault is never
+    /// left unseen behind an empty new folder, where Get started would make a second one.
+    static func resolve(old: URL, new: URL, files: FileManager = .default) -> URL {
+        move(from: old, to: new, files: files)
+        let newEmpty = !files.fileExists(atPath: new.path) || ((try? files.contentsOfDirectory(atPath: new.path).isEmpty) ?? true)
+        return files.fileExists(atPath: old.path) && newEmpty ? old : new
+    }
+
+    /// Moves a vault folder from `old` to `new`, once: when `new` is missing (a rename, same volume)
+    /// or empty (its files moved one by one). A non-empty `new` is never touched, and `old` is
+    /// then left as it is. Failures leave the old folder in place; the next launch tries again.
+    public static func move(from old: URL, to new: URL, files: FileManager = .default) {
+        guard files.fileExists(atPath: old.path) else { return }
+        do {
+            if !files.fileExists(atPath: new.path) {
+                try files.createDirectory(at: new.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try files.moveItem(at: old, to: new)
+            } else if try files.contentsOfDirectory(atPath: new.path).isEmpty {
+                for name in try files.contentsOfDirectory(atPath: old.path) {
+                    try files.moveItem(at: old.appendingPathComponent(name), to: new.appendingPathComponent(name))
+                }
+                try files.removeItem(at: old)
+            }
+        } catch {
+            // Left where it was: `resolve` keeps using the old folder, and the next launch tries again.
+        }
+    }
+
     /// Creates the folder if needed, owner-only (0700, as the core makes it), and excludes it
     /// (and so everything in it) from backups. An existing folder is made owner-only too.
     public static func prepare(_ dir: URL) throws {

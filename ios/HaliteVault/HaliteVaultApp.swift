@@ -8,8 +8,7 @@ import VaultModel
 struct HaliteVaultApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = AppModel(
-        store: CoreStore(dir: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("vault", isDirectory: true).path),
+        store: CoreStore(dir: VaultFolder.location().path),
         guard: SecureEnclaveKeyGuard(),
         reminders: DefaultsReminderStore())
     @Environment(\.scenePhase) private var scenePhase

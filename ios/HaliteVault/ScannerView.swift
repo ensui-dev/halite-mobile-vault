@@ -37,10 +37,11 @@ struct ScannerView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { done(false) } }
                 if access == .authorized && camera.hasTorch {
                     ToolbarItem(placement: .primaryAction) {
+                        // Phosphor's flashlight: Regular while off, Fill while on.
                         Button { torch.toggle() } label: {
-                            Label("Torch", systemImage: torch ? "flashlight.on.fill" : "flashlight.off.fill")
+                            HaliteIconView(torch ? .flashlightFill : .flashlight, size: 24)
                         }
-                        .accessibilityValue(torch ? "On" : "Off")
+                        .accessibilityLabel(torch ? "Turn off torch" : "Turn on torch")
                     }
                 }
             }

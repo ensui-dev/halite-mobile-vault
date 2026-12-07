@@ -342,6 +342,51 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(m.accounts[0].websiteDisplay, "", "empty clears it")
     }
 
+    func testTheVaultFolderMovesToTheAppGroupOnce() async throws {
+        let files = FileManager.default
+        let root = URL(fileURLWithPath: NSTemporaryDirectory() + "move-" + UUID().uuidString, isDirectory: true)
+        let old = root.appendingPathComponent("app/vault", isDirectory: true)
+        let new = root.appendingPathComponent("group/Library/Application Support/vault", isDirectory: true)
+
+        // A vault at the old place, with an account.
+        let m = AppModel(store: CoreStore(dir: old.path), guard: keys)
+        await m.setup()
+        m.addLink(Data(github.utf8))
+        m.lock()
+
+        XCTAssertEqual(VaultFolder.resolve(old: old, new: new), new)
+        XCTAssertFalse(files.fileExists(atPath: old.path), "moved, not copied")
+        let moved = AppModel(store: CoreStore(dir: new.path), guard: keys)
+        XCTAssertEqual(moved.phase, .locked, "the vault is found at the new place")
+        await moved.unlock()
+        XCTAssertEqual(moved.accounts.map(\.issuer), ["GitHub"], "and opens with its accounts")
+        moved.lock()
+
+        // Again: nothing to move, the new place stays.
+        XCTAssertEqual(VaultFolder.resolve(old: old, new: new), new)
+
+        // An empty new folder (made earlier) gets the old one's files.
+        let old2 = root.appendingPathComponent("app2/vault", isDirectory: true)
+        let new2 = root.appendingPathComponent("group2/vault", isDirectory: true)
+        try files.createDirectory(at: old2, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: old2.appendingPathComponent("vault"))
+        try files.createDirectory(at: new2, withIntermediateDirectories: true)
+        XCTAssertEqual(VaultFolder.resolve(old: old2, new: new2), new2)
+        XCTAssertTrue(files.fileExists(atPath: new2.appendingPathComponent("vault").path))
+        XCTAssertFalse(files.fileExists(atPath: old2.path))
+
+        // A non-empty new folder is never overwritten; with both there, the new one is used.
+        let old3 = root.appendingPathComponent("app3/vault", isDirectory: true)
+        let new3 = root.appendingPathComponent("group3/vault", isDirectory: true)
+        for (d, text) in [(old3, "old"), (new3, "new")] {
+            try files.createDirectory(at: d, withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: d.appendingPathComponent("vault"))
+        }
+        XCTAssertEqual(VaultFolder.resolve(old: old3, new: new3), new3)
+        XCTAssertEqual(try String(contentsOf: new3.appendingPathComponent("vault"), encoding: .utf8), "new")
+        XCTAssertTrue(files.fileExists(atPath: old3.path), "left alone")
+    }
+
     func testMergedSentences() {
         XCTAssertEqual(Merged(added: 0, alreadyHere: 0).sentence, "This backup has no accounts.")
         XCTAssertEqual(Merged(added: 0, alreadyHere: 3).sentence, "All 3 accounts were already here.")
