@@ -36,6 +36,11 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -97,6 +102,9 @@ class VaultUiTest {
     }
 
     private lateinit var host: TestHost
+    /** The text size and direction the app is shown with (null: the phone's own size). */
+    private var fontScale by androidx.compose.runtime.mutableStateOf<Float?>(null)
+    private var direction by androidx.compose.runtime.mutableStateOf(androidx.compose.ui.unit.LayoutDirection.Ltr)
     private val guard = SoftwareGuard()
 
     @Before fun start() {
@@ -110,7 +118,13 @@ class VaultUiTest {
         val model = AppModel(CoreStore(dir.resolve("vault").path), guard, { cipher, _, _, _ -> cipher }, Dispatchers.IO)
         host = TestHost(model)
         compose.enableAccessibilityChecks()
-        compose.setContent { HaliteVaultApp(host) }
+        compose.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, fontScale ?: density.fontScale),
+                androidx.compose.ui.platform.LocalLayoutDirection provides direction,
+            ) { HaliteVaultApp(host) }
+        }
     }
 
     private fun waitFor(text: String, substring: Boolean = false) =
@@ -478,6 +492,49 @@ class VaultUiTest {
         assertTrue(all.all { it.intent.component?.className == MainActivity::class.java.name })
         QuickActions.publish(context, hasCamera = false)
         assertEquals(listOf("Search accounts"), androidx.core.content.pm.ShortcutManagerCompat.getDynamicShortcuts(context).map { it.shortLabel.toString() })
+    }
+
+    private fun bounds(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true)[0].getBoundsInRoot()
+
+    @Test fun rowsStackAtLargeTextInBothDirectionsWithShowStillThere() {
+        twoAccounts()
+        // The phone's own size: the code beside the names.
+        var names = bounds("row-names")
+        var code = bounds("row-code")
+        assertTrue("side by side: $names $code", code.left >= names.right && code.top < names.bottom)
+
+        // vault.md §10, 200 %: the code under the names, at the start.
+        fontScale = 2f
+        compose.waitForIdle()
+        names = bounds("row-names")
+        code = bounds("row-code")
+        assertTrue("stacked: $names $code", code.top >= names.bottom)
+        assertEquals(names.left.value, code.left.value, 1f)
+        compose.onRoot().tryPerformAccessibilityChecks()
+
+        // Right to left: mirrored, the code under the names at the right.
+        direction = androidx.compose.ui.unit.LayoutDirection.Rtl
+        compose.waitForIdle()
+        names = bounds("row-names")
+        code = bounds("row-code")
+        assertTrue("stacked RTL: $names $code", code.top >= names.bottom)
+        assertEquals(names.right.value, code.right.value, 1f)
+        direction = androidx.compose.ui.unit.LayoutDirection.Ltr
+
+        // Hide codes on: Show sits after the stacked code, a full target, and still works.
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Hide codes").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitForRow("GitHub, me@example.net, code hidden")
+        val show = compose.onNodeWithContentDescription("Show code for GitHub").getBoundsInRoot()
+        code = bounds("row-code")
+        assertTrue("Show beside the code: $show $code", show.left >= code.right - 1.dp && show.top < code.bottom)
+        assertTrue("a 48 dp target", show.right - show.left >= 48.dp && show.bottom - show.top >= 48.dp)
+        compose.onRoot().tryPerformAccessibilityChecks()
+        compose.onNodeWithContentDescription("Show code for GitHub").performClick()
+        waitForRow("GitHub, me@example.net, code")
+        fontScale = null
     }
 
     @Test fun theFirstBackupsOnlyWayOutDeletesTheAccount() {
