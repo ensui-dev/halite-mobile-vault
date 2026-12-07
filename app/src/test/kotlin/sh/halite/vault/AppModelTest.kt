@@ -61,7 +61,7 @@ class AppModelTest {
             pending = true
             return id
         }
-        override fun addFromFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int): Long? = null
+        override fun scanFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int): Scan = Scan.Nothing
         override fun edit(id: Long, issuer: String, account: String) {}
         override fun setWebsite(id: Long, website: String) {
             if (website.contains(' ')) throw CoreException.InvalidEdit("Enter a website like github.com.")

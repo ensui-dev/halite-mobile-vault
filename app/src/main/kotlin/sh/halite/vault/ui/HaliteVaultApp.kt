@@ -1015,6 +1015,10 @@ private fun SetupKeyScreen(vm: VaultHost, onDone: () -> Unit) {
 @Composable
 private fun ScanScreen(vm: VaultHost, onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
+    // vault.md §4: a QR code that isn't a setup code is ignored; after 5 s on one, the scanner says so.
+    var notASetupCode by remember { mutableStateOf(false) }
+    val notice = remember { sh.halite.vault.ScanNotice() }
+    val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     BackHandler(onBack = onDone)
     Scaffold(topBar = {
         TopAppBar(
@@ -1023,17 +1027,31 @@ private fun ScanScreen(vm: VaultHost, onDone: () -> Unit) {
         )
     }) { pad ->
         Column(Modifier.padding(pad)) {
-            Text("Point the camera at the setup QR code.", modifier = Modifier.padding(16.dp))
+            Text("Point the camera at the QR code", modifier = Modifier.padding(16.dp))
+            if (notASetupCode) {
+                // Nothing failed: text.default, said once (politely) when it appears.
+                Text(
+                    sh.halite.vault.ScanNotice.SENTENCE,
+                    color = Halite.colors.textDefault,
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
             error?.let { StatusText(it, modifier = Modifier.padding(horizontal = 16.dp)) }
             QrScanner(
                 modifier = Modifier.fillMaxSize(),
                 onDenied = { error = "Halite Vault needs the camera to scan. You can allow it in Settings, or paste the setup link instead." },
                 onFrame = { luma, w, h, stride ->
-                    val result = vm.model.addFromFrame(luma, w, h, stride)
-                    result.onFailure { e -> error = e.message }
-                    val found = result.getOrDefault(false)
-                    if (found) android.os.Handler(android.os.Looper.getMainLooper()).post(onDone)
-                    found || result.isFailure
+                    // On the camera's thread: the result goes to the screen on the main one.
+                    val result = vm.model.scanFrame(luma, w, h, stride)
+                    val scan = result.getOrNull()
+                    val show = scan?.let { notice.frame(it, android.os.SystemClock.elapsedRealtime()) } ?: false
+                    main.post {
+                        result.onFailure { e -> error = e.message }
+                        notASetupCode = show
+                        if (scan is sh.halite.vault.Scan.Added) onDone()
+                    }
+                    scan is sh.halite.vault.Scan.Added || result.isFailure
                 },
             )
         }

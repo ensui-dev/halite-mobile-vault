@@ -241,14 +241,15 @@ class AppModel(
         link.fill(0)
     }
 
-    /** A camera frame from the scanner: true once a setup code was found and added. */
-    fun addFromFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int): Result<Boolean> = try {
-        val id = vault?.addFromFrame(luma, width, height, rowStride)
-        if (id != null) {
+    /** A camera frame from the scanner; a setup code found is added (and highlighted). */
+    fun scanFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int): Result<Scan> = try {
+        val v = vault ?: return Result.failure(IllegalStateException("Halite Vault is locked."))
+        val scan = v.scanFrame(luma, width, height, rowStride)
+        if (scan is Scan.Added) {
             refresh()
-            _state.update { it.copy(highlighted = setOf(id)) }
+            _state.update { it.copy(highlighted = setOf(scan.id)) }
         }
-        Result.success(id != null)
+        Result.success(scan)
     } catch (e: CoreException) {
         Result.failure(e)
     }
