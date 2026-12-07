@@ -107,7 +107,7 @@ class VaultUiTest {
     private fun waitForRow(label: String) = until { rows(label).isNotEmpty() }
 
     private fun setUpWithAnAccount() {
-        compose.onNodeWithText("Set up Halite Vault").performClick()
+        compose.onNodeWithText("Get started").performClick()
         waitFor("No accounts yet")
         // One primary action on the empty screen (DM15): its own buttons, no "Add account" FAB.
         assertEquals(0, compose.onAllNodesWithText("Add account").fetchSemanticsNodes().size)
@@ -170,11 +170,24 @@ class VaultUiTest {
         addButton().performClick() // the extended FAB
         compose.onNodeWithText("Setup link").performTextInput(forge)
         addButton().performClick()
-        waitFor("Some accounts aren't in your backup yet.")
+        waitFor("1 account isn't in your backup yet.")
 
         compose.onNodeWithText("Search accounts").performTextInput("forge")
         compose.waitUntil(5_000) { rows("GitHub, me@example.net").isEmpty() }
-        compose.onNodeWithText("Search accounts").performTextReplacement("")
+        // No results: said, with a way back (vault.md §3).
+        compose.onNodeWithText("Search accounts").performTextReplacement("gitlab")
+        waitFor("No accounts match “gitlab”.")
+        compose.onRoot().tryPerformAccessibilityChecks()
+        compose.onNodeWithText("Clear search").performClick()
+        waitForRow("GitHub, me@example.net")
+        waitForRow("Forge, ops@example.net")
+
+        // Tapping a row copies its code; the row says so for 2 s, then shows its account again.
+        compose.onNodeWithContentDescription("Forge, ops@example.net, code", substring = true).performClick()
+        // (The row's text is inside its one sentence; the announcement is what's in the tree.)
+        until { compose.onAllNodesWithContentDescription("Copied").fetchSemanticsNodes().isNotEmpty() }
+        compose.onRoot().tryPerformAccessibilityChecks()
+        until { compose.onAllNodesWithContentDescription("Copied").fetchSemanticsNodes().isEmpty() }
 
         compose.onNodeWithText("Edit").performClick()
         compose.onNodeWithContentDescription("Edit GitHub, me@example.net").performClick()

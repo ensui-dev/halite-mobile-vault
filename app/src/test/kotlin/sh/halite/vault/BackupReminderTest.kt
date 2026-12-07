@@ -24,5 +24,6 @@ class BackupReminderTest {
         assertEquals("Back up Halite Vault" to "2 accounts aren't in your backup yet.", Reminder.text(backedUp))
         assertEquals("1 account isn't in your backup yet.", Reminder.text(backedUp.copy(notBackedUp = 1)).second)
         assertEquals("Recent changes aren't in your backup yet.", Reminder.text(backedUp.copy(notBackedUp = 0)).second)
+        assertEquals("12 accounts aren't in your backup yet.", backupGap(12))
     }
 }

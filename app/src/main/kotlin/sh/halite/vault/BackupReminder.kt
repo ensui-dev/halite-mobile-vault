@@ -52,11 +52,18 @@ object Reminder {
             now - s.lastBackupAt >= MONTH_MS && now - s.lastRemindedAt >= MONTH_MS
 
     /** The notification's title and text (no account names). */
-    fun text(s: ReminderState): Pair<String, String> = "Back up Halite Vault" to when (s.notBackedUp) {
-        0 -> "Recent changes aren't in your backup yet."
-        1 -> "1 account isn't in your backup yet."
-        else -> "${s.notBackedUp} accounts aren't in your backup yet."
-    }
+    fun text(s: ReminderState): Pair<String, String> = "Back up Halite Vault" to backupGap(s.notBackedUp)
+}
+
+/**
+ * What isn't in the backup, said the same way in the reminder, the Accounts banner and
+ * Settings: "2 accounts aren't in your backup yet."; with none new (only renames or
+ * deletions), "Recent changes aren't in your backup yet."
+ */
+fun backupGap(notBackedUp: Int): String = when (notBackedUp) {
+    0 -> "Recent changes aren't in your backup yet."
+    1 -> "1 account isn't in your backup yet."
+    else -> "$notBackedUp accounts aren't in your backup yet."
 }
 
 /** Where the reminder state lives; [PrefsReminderStore] on the device, a fake in tests. */

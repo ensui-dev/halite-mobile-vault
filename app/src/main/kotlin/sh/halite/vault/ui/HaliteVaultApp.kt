@@ -59,8 +59,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,6 +67,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -178,9 +177,9 @@ fun HaliteVaultApp(vm: VaultHost) {
     CompositionLocalProvider(LocalAppPrefs provides prefs) {
         HaliteTheme(HaliteApp.VAULT, dark = dark) {
             when (state.phase) {
-                Phase.SETUP -> SetupScreen(state.busy, state.status, onCreate = { vm.launch { setup() } }, vm)
+                Phase.SETUP -> SetupScreen(state.busy, state.status, state.noScreenLock, onCreate = { vm.launch { setup() } }, vm)
                 Phase.LOCKED -> LockedScreen(state.busy, state.status, state.lockedAfterAway) { vm.launch { unlock() } }
-                Phase.KEY_LOST -> KeyLostScreen(state.status, vm)
+                Phase.KEY_LOST -> KeyLostScreen(state.noScreenLock, vm)
                 Phase.UNLOCKED -> Unlocked(vm)
             }
         }
@@ -197,24 +196,71 @@ private fun Centred(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SetupScreen(busy: Boolean, status: String?, onCreate: () -> Unit, vm: VaultHost) {
+private fun SetupScreen(busy: Boolean, status: String?, noScreenLock: Boolean, onCreate: () -> Unit, vm: VaultHost) {
     var restoring by rememberSaveable { mutableStateOf(false) }
+    if (noScreenLock) {
+        // Once a lock is set, the welcome screen is back (vault.md §1), also after a restore.
+        restoring = false
+        return NoScreenLockScreen(vm)
+    }
     if (restoring) return RestoreScreen(vm) { restoring = false }
     Scaffold { pad ->
         Column(Modifier.padding(pad)) {
             Centred {
-                Text("Your codes, protected", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                // vault.md §1, welcome.
                 Text(
-                    "Halite Vault keeps your two-factor codes encrypted on this phone. Opening it needs your fingerprint, face or screen-lock PIN.",
+                    "Your codes, on this phone",
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    "Halite Vault keeps your two-factor codes in an encrypted vault on this phone. Opening it needs your fingerprint, face or screen lock.",
+                    textAlign = TextAlign.Center,
+                )
+                // `detail`: bodyMedium in text.muted.
+                Text(
+                    "After your first account, you'll save an encrypted backup. It's the only way back if this phone's fingerprints or face change.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Halite.colors.textMuted,
                     textAlign = TextAlign.Center,
                 )
                 Button(onClick = onCreate, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (busy) "Waiting for confirmation…" else "Set up Halite Vault")
+                    Text(if (busy) "Waiting for you to confirm…" else "Get started")
                 }
                 OutlinedButton(onClick = { restoring = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text("Restore a backup")
+                    Text("Restore from backup file")
                 }
                 status?.let { StatusText(it, textAlign = TextAlign.Center) }
+            }
+        }
+    }
+}
+
+/** Pattern 17, no screen lock: shown when setup or restore finds none. */
+@Composable
+private fun NoScreenLockScreen(vm: VaultHost) {
+    val context = LocalContext.current
+    // Back from Settings with a lock set: the state goes by itself.
+    LifecycleResumeEffect(Unit) {
+        vm.model.recheckScreenLock()
+        onPauseOrDispose {}
+    }
+    Scaffold { pad ->
+        Column(Modifier.padding(pad)) {
+            Centred {
+                Icon(HaliteIcons.Lock, contentDescription = null, modifier = Modifier.size(32.dp))
+                Text(
+                    "Set a screen lock to use Halite Vault",
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text("Halite Vault keeps your codes behind your phone's screen lock.", textAlign = TextAlign.Center)
+                Button(
+                    onClick = { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Open settings") }
             }
         }
     }
@@ -238,17 +284,30 @@ private fun LockedScreen(busy: Boolean, status: String?, afterAway: Boolean, onU
 }
 
 @Composable
-private fun KeyLostScreen(status: String?, vm: VaultHost) {
+private fun KeyLostScreen(noScreenLock: Boolean, vm: VaultHost) {
     var restoring by rememberSaveable { mutableStateOf(false) }
     var confirmStartOver by remember { mutableStateOf(false) }
+    if (noScreenLock) {
+        restoring = false
+        return NoScreenLockScreen(vm)
+    }
     if (restoring) return RestoreScreen(vm) { restoring = false }
     Scaffold { pad ->
         Column(Modifier.padding(pad)) {
             Centred {
-                Text("Halite Vault can't be opened", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-                Text(status ?: "Its key no longer works.", textAlign = TextAlign.Center)
-                Text("Restore your backup to get your accounts back.", textAlign = TextAlign.Center)
-                Button(onClick = { restoring = true }, modifier = Modifier.fillMaxWidth()) { Text("Restore a backup") }
+                // Pattern 17, key lost; vault.md §2.
+                Icon(HaliteIcons.Warning, contentDescription = null, modifier = Modifier.size(32.dp))
+                Text(
+                    "Halite Vault can't open your accounts",
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    "A fingerprint or face was added to this phone, or its screen lock was removed, so the key that opens your accounts stopped working. Restore them from your backup file.",
+                    textAlign = TextAlign.Center,
+                )
+                Button(onClick = { restoring = true }, modifier = Modifier.fillMaxWidth()) { Text("Restore from backup file") }
                 OutlinedButton(onClick = { confirmStartOver = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete all accounts and start over…") }
             }
         }
@@ -379,8 +438,6 @@ private fun Unlocked(vm: VaultHost) {
     // The open licence row, by name (rows are unique by name within the notices).
     var licence by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<AccountInfo?>(null) }
-    val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
 
@@ -412,6 +469,15 @@ private fun Unlocked(vm: VaultHost) {
 
     val hideCodes = LocalAppPrefs.current.hideCodes
     var revealed by remember { mutableStateOf<Long?>(null) }
+    // The row that just copied its code says so for 2 s (pattern 11, vault.md §3); each copy
+    // restarts the 2 s, also on the same row.
+    var copied by remember { mutableStateOf<Pair<Long, Int>?>(null) }
+    copied?.let { c ->
+        LaunchedEffect(c) {
+            delay(COPIED_MS)
+            if (copied == c) copied = null
+        }
+    }
     var editMode by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -448,7 +514,6 @@ private fun Unlocked(vm: VaultHost) {
                 }
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
     ) { pad ->
         Column(Modifier.padding(pad)) {
             if (state.codes.isNotEmpty()) {
@@ -480,7 +545,7 @@ private fun Unlocked(vm: VaultHost) {
             )
             if (state.backupNeed == BackupNeed.STALE) {
                 ListItem(
-                    headlineContent = { Text("Some accounts aren't in your backup yet.") },
+                    headlineContent = { Text(sh.halite.vault.backupGap(state.notBackedUp)) },
                     trailingContent = { TextButton(onClick = { route = Route.BACKUP }) { Text("Back up") } },
                 )
             }
@@ -501,6 +566,22 @@ private fun Unlocked(vm: VaultHost) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            // vault.md §3, search with no results.
+            if (state.accounts.isEmpty() && state.query.isNotBlank()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        "No accounts match “${state.query.trim()}”.",
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    TextButton(onClick = { vm.model.search("") }) { Text("Clear search") }
+                }
+                return@Column
+            }
             if (state.highlighted.isNotEmpty()) {
                 LaunchedEffect(state.highlighted) {
                     // After every row's fade has ended (clearing restarts their effects).
@@ -510,6 +591,13 @@ private fun Unlocked(vm: VaultHost) {
             }
             val reduceMotion = remember {
                 Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+            }
+            // TalkBack hears "Copied" once per copy: this live region exists only while a row
+            // says it (the rows' own semantics are their sentence).
+            copied?.let { c ->
+                key(c) {
+                    Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = "Copied" })
+                }
             }
             LazyColumn {
                 items(state.accounts, key = { it.id.toLong() }) { account ->
@@ -543,7 +631,7 @@ private fun Unlocked(vm: VaultHost) {
                         if (code != null) {
                             copySensitive(context, code.digits)
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) // haptic.selection (D18)
-                            scope.launch { snackbar.showSnackbar("Copied") }
+                            copied = account.id.toLong() to ((copied?.second ?: 0) + 1)
                         }
                     }
                     ListItem(
@@ -586,7 +674,16 @@ private fun Unlocked(vm: VaultHost) {
                         headlineContent = { Text(account.title) },
                         supportingContent = {
                             Column {
-                                Text(account.account)
+                                if (copied?.first == account.id.toLong()) {
+                                    // In place of the account line; the code stays readable.
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(HaliteIcons.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp), tint = Halite.colors.textDefault)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Copied", style = MaterialTheme.typography.bodyMedium, color = Halite.colors.textDefault)
+                                    }
+                                } else {
+                                    Text(account.account)
+                                }
                                 if (ownPeriod) {
                                     Text(
                                         "Changes in $rowLeft s",
@@ -984,6 +1081,9 @@ private fun displayName(context: android.content.Context, uri: android.net.Uri):
     }
 }.getOrNull()
 
+/** How long a row says "Copied" (pattern 11). */
+private const val COPIED_MS = 2_000L
+
 /** The shortest backup passphrase. */
 private const val MIN_PASSPHRASE = 12
 
@@ -1038,7 +1138,7 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
             ListItem(
                 headlineContent = { Text("Backup") },
                 supportingContent = {
-                    Text(if (state.backupNeed == BackupNeed.STALE) "Some accounts aren't in your backup yet." else "An encrypted copy of your accounts, protected by a passphrase.")
+                    Text(if (state.backupNeed == BackupNeed.STALE) sh.halite.vault.backupGap(state.notBackedUp) else "An encrypted copy of your accounts, protected by a passphrase.")
                 },
                 trailingContent = { TextButton(onClick = onBackup) { Text("Back up now") } },
             )

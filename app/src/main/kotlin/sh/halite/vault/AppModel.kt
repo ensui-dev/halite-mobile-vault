@@ -27,12 +27,16 @@ data class UiState(
     val next: Map<Long, CodeInfo> = emptyMap(),
     val query: String = "",
     val backupNeed: BackupNeed = BackupNeed.NONE,
+    /** Accounts added since the last backup (the banner's count). */
+    val notBackedUp: Int = 0,
     /** Accounts in the vault (the list may be filtered by the search). */
     val accountCount: Int = 0,
     /** The last lock was the 1-minute auto-lock (the lock screen says so). */
     val lockedAfterAway: Boolean = false,
     /** Accounts just added, shown with a fading highlight (pattern 14) until [AppModel.highlightShown]. */
     val highlighted: Set<Long> = emptySet(),
+    /** Setup or restore found no screen lock: the pattern-17 state shows until one is set. */
+    val noScreenLock: Boolean = false,
 )
 
 /** How long the app may stay in the background before it locks itself (decision D31). */
@@ -87,6 +91,7 @@ class AppModel(
         // What the locked-vault reminder check needs (DM9): no names, just whether and how many.
         val r = reminders.load()
         val notBackedUp = all.count { a -> a.id.toLong() !in r.backedUp }
+        _state.update { it.copy(notBackedUp = notBackedUp) }
         val changed = need != BackupNeed.NONE
         if (r.changed != changed || r.notBackedUp != notBackedUp) {
             reminders.save(r.copy(changed = changed, notBackedUp = notBackedUp))
@@ -139,7 +144,9 @@ class AppModel(
         _state.update {
             when (e) {
                 is CancelledException -> it.copy(busy = false, status = null)
-                is KeyInvalidatedException, is NoKeyException -> it.copy(busy = false, phase = Phase.KEY_LOST, status = e.message)
+                is NoScreenLockException -> it.copy(busy = false, status = null, noScreenLock = true)
+                // The key-lost screen says why in pattern 17's words; nothing carries on to Restore.
+                is KeyInvalidatedException, is NoKeyException -> it.copy(busy = false, phase = Phase.KEY_LOST, status = null)
                 else -> it.copy(busy = false, status = e.message ?: e.toString())
             }
         }
@@ -149,7 +156,7 @@ class AppModel(
     private suspend fun newVault(title: String, build: (ByteArray, ByteArray) -> OpenVault) {
         when (guard.availability()) {
             Availability.READY -> {}
-            Availability.NO_SCREEN_LOCK -> throw Exception("Set a screen lock (PIN, pattern or password) first.")
+            Availability.NO_SCREEN_LOCK -> throw NoScreenLockException()
             Availability.UNAVAILABLE -> throw Exception("This device can't protect a key with your fingerprint, face or PIN.")
         }
         guard.createKey()
@@ -160,6 +167,16 @@ class AppModel(
             opened(withContext(io) { build(key, wrapped) })
         } finally {
             key.fill(0)
+        }
+    }
+
+    /**
+     * Back from the system settings: if a screen lock is set now, the no-screen-lock state
+     * goes and the welcome screen is back (vault.md §1).
+     */
+    fun recheckScreenLock() {
+        if (_state.value.noScreenLock && guard.availability() != Availability.NO_SCREEN_LOCK) {
+            _state.update { it.copy(noScreenLock = false) }
         }
     }
 
