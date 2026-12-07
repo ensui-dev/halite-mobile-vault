@@ -467,6 +467,16 @@ public final class AppModel {
             lock(afterAway: true)
             return true
         }
+        // Still open: the AutoFill extension may have saved meanwhile ([Remember] sets a
+        // website), so the rows follow; a vault deleted or replaced meanwhile locks.
+        if let v = vault {
+            do {
+                if try v.reloadIfChanged() { refresh() }
+            } catch {
+                lock()
+                return true
+            }
+        }
         return false
     }
 }

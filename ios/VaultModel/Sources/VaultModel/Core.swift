@@ -35,6 +35,9 @@ public protocol OpenVault: AnyObject {
     func backupNeed() throws -> BackupNeed
     func backup(passphrase: Data) throws -> Data
     func backupDone() throws
+    /// Re-reads the vault if another process (the AutoFill extension) saved it since; true if
+    /// anything changed. Throws if it was deleted or replaced meanwhile.
+    func reloadIfChanged() throws -> Bool
     func lock()
 }
 
@@ -129,6 +132,7 @@ final class CoreVault: OpenVault {
     func backupNeed() throws -> BackupNeed { try vault.backupNeed() }
     func backup(passphrase: Data) throws -> Data { try vault.backup(passphrase: passphrase) }
     func backupDone() throws { try vault.backupDone() }
+    func reloadIfChanged() throws -> Bool { try vault.reloadIfChanged() }
     func lock() { vault.lock() }
 }
 

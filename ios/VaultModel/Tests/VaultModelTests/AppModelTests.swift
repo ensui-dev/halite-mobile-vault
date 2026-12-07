@@ -387,6 +387,35 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(files.fileExists(atPath: old3.path), "left alone")
     }
 
+    func testBackInFrontTheRowsFollowAnotherProcesssChanges() async {
+        let app = model()
+        await app.setup()
+        app.addLink(Data(github.utf8))
+        let id = app.accounts[0].id
+        // The extension's own session on the same folder.
+        let ext = model()
+        await ext.unlock()
+        XCTAssertNil(ext.setWebsite(id: id, website: "github.com"))
+
+        app.onBackground()
+        XCTAssertFalse(app.onForeground(), "back within the minute: not locked")
+        XCTAssertEqual(app.accounts[0].websiteDisplay, "github.com", "the row shows the extension's change")
+
+        // The app's own change after that keeps the extension's website.
+        XCTAssertNil(app.edit(id: id, issuer: "GitHub", account: "me2"))
+        XCTAssertEqual(ext.accounts.isEmpty, false)
+        let fresh = model()
+        await fresh.unlock()
+        XCTAssertEqual(fresh.accounts[0].websiteDisplay, "github.com")
+        XCTAssertEqual(fresh.accounts[0].account, "me2")
+
+        // Deleted elsewhere meanwhile: the app locks.
+        await ext.startOver()
+        app.onBackground()
+        XCTAssertTrue(app.onForeground())
+        XCTAssertNotEqual(app.phase, .unlocked)
+    }
+
     func testMergedSentences() {
         XCTAssertEqual(Merged(added: 0, alreadyHere: 0).sentence, "This backup has no accounts.")
         XCTAssertEqual(Merged(added: 0, alreadyHere: 3).sentence, "All 3 accounts were already here.")
