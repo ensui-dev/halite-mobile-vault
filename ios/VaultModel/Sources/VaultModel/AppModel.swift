@@ -355,8 +355,17 @@ public final class AppModel {
 }
 
 /// The text to show for an error: the core's own sentences, ours, or the system's.
-func describe(_ error: Error) -> String {
-    (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+public func describe(_ error: Error) -> String {
+    if error is CoreError, let message = coreMessage(error) { return message }
+    return (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+}
+
+/// The sentence a core error carries. UniFFI's Swift errors describe themselves as
+/// `CoreError.InvalidLink(message: "…")`; every case has one `message`, which is what to show.
+func coreMessage(_ error: Error) -> String? {
+    guard let payload = Mirror(reflecting: error).children.first?.value else { return nil }
+    if let s = payload as? String { return s }
+    return Mirror(reflecting: payload).children.first { $0.label == "message" }?.value as? String
 }
 
 /// The store and vault cross to background tasks one call at a time, never concurrently: the

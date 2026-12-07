@@ -1,0 +1,4 @@
+// Settings for every build of Halite Vault for iOS. Your signing team goes in
+// Config/Local.xcconfig (ignored by git), so it never lands in the repository:
+//   DEVELOPMENT_TEAM = <your team ID>
+#include? "Local.xcconfig"

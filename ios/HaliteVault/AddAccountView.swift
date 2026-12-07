@@ -1,0 +1,138 @@
+import HaliteUI
+import SwiftUI
+import VaultModel
+
+/// Add account (vault.md §4): scan (coming), paste a setup link, or enter a setup key.
+struct AddAccountView: View {
+    let model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.haliteColors) private var colors
+    @State private var link = ""
+    @State private var linkError: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack {
+                        TextField("otpauth://…", text: $link)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(HaliteType.mono)
+                        PasteButton(payloadType: String.self) { strings in
+                            guard let s = strings.first else { return }
+                            Task { @MainActor in add(s) }
+                        }
+                        .labelStyle(.iconOnly)
+                    }
+                    if let linkError {
+                        Text(linkError).font(HaliteType.detail).foregroundStyle(colors.danger)
+                    }
+                    Button("Add") { add(link) }
+                        .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty)
+                } header: {
+                    Text("Paste a setup link")
+                }
+                Section {
+                    NavigationLink("Enter a setup key") { EnterKeyView(model: model, done: { dismiss() }) }
+                }
+            }
+            .navigationTitle("Add account")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+        }
+    }
+
+    private func add(_ text: String) {
+        link = text
+        if let error = model.addLink(Data(text.trimmingCharacters(in: .whitespacesAndNewlines).utf8)) {
+            linkError = error
+        } else {
+            link = ""
+            dismiss()
+        }
+    }
+}
+
+/// Enter a setup key: Service, Account, Setup key, and More options (vault.md §4).
+struct EnterKeyView: View {
+    let model: AppModel
+    let done: () -> Void
+    @Environment(\.haliteColors) private var colors
+    @State private var service = ""
+    @State private var account = ""
+    @State private var key = ""
+    @State private var options = SetupKey.Options()
+    @State private var moreOptions = false
+    @State private var error: String?
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Service", text: $service)
+                    .textContentType(.organizationName)
+                TextField("Account", text: $account)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.emailAddress)
+            }
+            Section {
+                TextField("Setup key", text: $key, axis: .vertical)
+                    .font(HaliteType.mono)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+            } footer: {
+                Text("Spaces don't matter.")
+            }
+            Section {
+                DisclosureGroup(isExpanded: $moreOptions) {
+                    Text("Change these only if the service says so.")
+                        .font(HaliteType.detail)
+                        .foregroundStyle(colors.textMuted)
+                    Picker("Digits", selection: $options.digits) {
+                        ForEach(SetupKey.Options.digitChoices, id: \.self) { Text("\($0)").tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    Picker("Changes every", selection: $options.period) {
+                        ForEach(SetupKey.Options.periodChoices, id: \.self) { Text("\($0) seconds").tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    Picker("Algorithm", selection: $options.algorithm) {
+                        ForEach(SetupKey.Algorithm.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text("More options")
+                        Text(options.summary).font(HaliteType.detail).foregroundStyle(colors.textMuted)
+                    }
+                }
+            }
+            if let error {
+                Section { Text(error).foregroundStyle(colors.danger) }
+            }
+        }
+        .navigationTitle("Enter a setup key")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Add") { add() }
+                    .disabled(account.trimmingCharacters(in: .whitespaces).isEmpty || key.isEmpty)
+            }
+        }
+    }
+
+    private func add() {
+        guard let link = SetupKey.link(service: service, account: account, key: key, options: options) else {
+            error = "That setup key has characters that can't be in one. Check it and try again."
+            return
+        }
+        if let e = model.addLink(Data(link.utf8)) {
+            error = e
+        } else {
+            done()
+        }
+    }
+}

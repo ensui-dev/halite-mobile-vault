@@ -1,0 +1,90 @@
+import HaliteCore
+import HaliteUI
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+import VaultModel
+
+/// One account (vault.md §5): its code large, the names to edit, and Delete.
+struct AccountView: View {
+    let model: AppModel
+    let account: AccountInfo
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.haliteColors) private var colors
+    @State private var service: String
+    @State private var name: String
+    @State private var error: String?
+    @State private var confirmingDelete = false
+    @State private var confirmingLeave = false
+
+    init(model: AppModel, account: AccountInfo) {
+        self.model = model
+        self.account = account
+        _service = State(initialValue: account.issuer)
+        _name = State(initialValue: account.account)
+    }
+
+    private var changed: Bool { service != account.issuer || name != account.account }
+
+    var body: some View {
+        Form {
+            if let code = model.codes[account.id] {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(code.display).font(HaliteType.codeDisplay)
+                        Button("Copy code") {
+                            UIPasteboard.general.setItems(
+                                [[UTType.utf8PlainText.identifier: code.digits]],
+                                options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(TimeInterval(code.secondsLeft))])
+                        }
+                    }
+                }
+            }
+            Section {
+                TextField("Service", text: $service)
+                TextField("Account", text: $name)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                if let error {
+                    Text(error).font(HaliteType.detail).foregroundStyle(colors.danger)
+                }
+            }
+            Section {
+                Button("Delete \(account.title)…", role: .destructive) { confirmingDelete = true }
+            }
+        }
+        .navigationTitle(account.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(changed)
+        .toolbar {
+            if changed {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { confirmingLeave = true }
+                }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") { save() }.disabled(!changed)
+            }
+        }
+        .confirmationDialog("Discard your changes?", isPresented: $confirmingLeave, titleVisibility: .visible) {
+            Button("Discard changes", role: .destructive) { dismiss() }
+            Button("Keep editing", role: .cancel) {}
+        }
+        .alert("Delete \(account.title)\(account.issuer.isEmpty ? "" : " (\(account.account))")?", isPresented: $confirmingDelete) {
+            Button("Delete \(account.title)", role: .destructive) {
+                if let e = model.remove(id: account.id) { error = e } else { dismiss() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You'll need the service's setup link or QR code again to add it back.")
+        }
+    }
+
+    private func save() {
+        if let e = model.edit(id: account.id, issuer: service, account: name) {
+            error = e
+        } else {
+            dismiss()
+        }
+    }
+}
