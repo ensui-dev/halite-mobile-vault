@@ -54,3 +54,10 @@ final class CountdownTests: XCTestCase {
         XCTAssertEqual(Countdown.mainPeriod([]), 30)
     }
 }
+
+final class MaskedTests: XCTestCase {
+    func testDotsKeepTheGrouping() {
+        XCTAssertEqual(Masked.code("123 456"), "••• •••")
+        XCTAssertEqual(Masked.code("1234 5678"), "•••• ••••")
+    }
+}
