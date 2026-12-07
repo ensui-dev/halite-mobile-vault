@@ -476,6 +476,19 @@ class VaultUiTest {
         compose.onNodeWithContentDescription("Hide code for GitHub").performClick()
         waitForRow("GitHub, me@example.net, code hidden")
 
+        // While shown, the long-press menu offers Hide code (vault.md §3), and TalkBack the same.
+        compose.onNodeWithContentDescription("Show code for GitHub").performClick()
+        until { rows("GitHub, me@example.net, code hidden").isEmpty() && rows("GitHub, me@example.net, code").isNotEmpty() }
+        val shownRow = compose.onNodeWithContentDescription("GitHub, me@example.net, code", substring = true)
+        assertEquals(
+            listOf("Copy code", "Hide code", "Edit", "Delete"),
+            shownRow.fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions)?.map { it.label },
+        )
+        shownRow.performTouchInput { longClick() }
+        assertEquals(0, compose.onAllNodesWithText("Show code").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Hide code").performClick()
+        waitForRow("GitHub, me@example.net, code hidden")
+
         // Shown, it hides again by itself after 10 s.
         compose.onNodeWithContentDescription("Show code for GitHub").performClick()
         until { rows("GitHub, me@example.net, code hidden").isEmpty() && rows("GitHub, me@example.net, code").isNotEmpty() }
@@ -662,6 +675,22 @@ class VaultUiTest {
         compose.onNodeWithText("Delete GitHub instead").performClick()
         waitFor("Delete GitHub (me@example.net)?")
         compose.onNodeWithText("Delete GitHub").performClick()
+        waitFor("No accounts yet")
+        assertEquals(0, host.model.state.value.accountCount)
+    }
+
+    @Test fun withSeveralAccountsTheWayOutCountsAndNamesThem() {
+        setUpWithAnAccount()
+        waitFor("Back up your accounts")
+        // A second account before the first backup (as a migration QR code would add several).
+        compose.runOnIdle { host.model.addLink(forge.toByteArray()) }
+        waitFor("Delete these 2 accounts instead")
+        compose.onNodeWithText("Delete these 2 accounts instead").performScrollTo().performClick()
+        waitFor("Delete these 2 accounts?")
+        compose.onNodeWithText(
+            "GitHub and Forge. You'll need each service's setup link or QR code again to add them back.",
+        ).assertIsDisplayed()
+        compose.onNodeWithText("Delete 2 accounts").performClick()
         waitFor("No accounts yet")
         assertEquals(0, host.model.state.value.accountCount)
     }
