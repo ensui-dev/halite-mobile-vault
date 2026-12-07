@@ -273,9 +273,10 @@ private fun LockedScreen(busy: Boolean, status: String?, afterAway: Boolean, onU
         Column(Modifier.padding(pad)) {
             Centred {
                 Icon(HaliteIcons.Lock, contentDescription = null, modifier = Modifier.size(32.dp))
-                Text("Halite Vault is locked", style = MaterialTheme.typography.headlineSmall)
+                Text("Halite Vault is locked", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+                // Pattern 17, locked: the body, then the auto-lock line under it.
+                Text("Unlock with your fingerprint, face or screen lock.", textAlign = TextAlign.Center)
                 if (afterAway) Text("Locked after 1 minute away.", textAlign = TextAlign.Center)
-                Text("Unlock with your fingerprint, face or screen-lock PIN.", textAlign = TextAlign.Center)
                 Button(onClick = onUnlock, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Unlock") }
                 status?.let { StatusText(it, textAlign = TextAlign.Center) }
             }
