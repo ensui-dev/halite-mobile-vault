@@ -1,13 +1,13 @@
 // Composes one App Store screenshot from a simulator capture (vault.md §12):
 //   swift compose-app-store-screenshot.swift <capture.png> <caption> <display-mask.pdf> <out.png> light|dark
-// The canvas is the capture's size: 1320 × 2868 (6.9") or 1206 × 2622 (6.3"). At 6.9": canvas in
-// surface.sunken; the capture scaled to 82 % (1082 × 2352), centred, its bottom on the
-// canvas's bottom edge, its top corners cut to the display's own shape (the simulator's framebuffer
-// mask, scaled with it), with a 2 px border.subtle outline. The caption above it: SF Pro Display
-// Semibold 88/104 px, text.default, centred, at most 2 lines in 1120 px, starting 160 px from the
-// top. At 6.3" every size and offset scales by 1206 / 1320 (the outline stays 2 px). No frame,
-// accents or badges. Colours are HaliteUI's Vault tokens for the appearance given (the captures'
-// own: surface.sunken, border.subtle, text.default). macOS only (CoreText draws the system font, SF Pro Display at this size).
+// The canvas is the capture's size: 1320 × 2868 (6.9") or 1206 × 2622 (6.3"). At 6.9": the
+// capture scaled to 82 % (1082 × 2352), centred, its bottom on the canvas's bottom edge, its top
+// corners cut to the display's own shape (the simulator's framebuffer mask, scaled with it). The
+// caption above it: SF Pro Display Semibold 88/104 px, text.default, centred, at most 2 lines in
+// 1120 px, starting 160 px from the top. At 6.3" every size and offset scales by 1206 / 1320. No
+// frame, accents or badges. Colours are HaliteUI's Vault tokens for the captures' appearance: in
+// dark, the canvas is app.vault.subtle with no outline; in light, surface.sunken with a 2 px
+// border.subtle outline. macOS only (CoreText draws the system font, SF Pro Display at this size).
 import AppKit
 import CoreText
 import Foundation
@@ -28,9 +28,11 @@ func rgb(_ r: Int, _ g: Int, _ b: Int) -> CGColor {
     CGColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
 }
 
-// HaliteUI, Vault, in the captures' appearance.
-let surfaceSunken = dark ? rgb(0x07, 0x0E, 0x0F) : rgb(0xEF, 0xF3, 0xF4)
-let borderSubtle = dark ? rgb(0x2A, 0x32, 0x34) : rgb(0xD7, 0xDC, 0xDD)
+// HaliteUI, Vault, in the captures' appearance. Dark (§12, ux/mobile 4d8f2a0): the canvas is
+// app.vault.subtle (accentSubtle), whose hue sets the black capture edges apart, with no outline;
+// light: surface.sunken with the border.subtle outline.
+let canvasColour = dark ? rgb(0x00, 0x35, 0x3C) : rgb(0xEF, 0xF3, 0xF4)
+let outlineColour: CGColor? = dark ? nil : rgb(0xD7, 0xDC, 0xDD)
 let textDefault = dark ? rgb(0xE4, 0xEB, 0xED) : rgb(0x14, 0x20, 0x23)
 
 
@@ -79,16 +81,18 @@ do {
 let clip = mask.makeImage()!
 
 let canvas = context()
-canvas.setFillColor(surfaceSunken)
+canvas.setFillColor(canvasColour)
 canvas.fill(CGRect(x: 0, y: 0, width: width, height: height))
 
 // The capture, its bottom on the canvas's bottom edge (CoreGraphics counts y from the bottom).
 let shotRect = CGRect(x: CGFloat(width - shotWidth) / 2, y: 0, width: CGFloat(shotWidth), height: CGFloat(shotHeight))
-canvas.saveGState()
-canvas.clip(to: shotRect.insetBy(dx: -border, dy: -border), mask: clip)
-canvas.setFillColor(borderSubtle)
-canvas.fill(shotRect.insetBy(dx: -border, dy: -border))
-canvas.restoreGState()
+if let outlineColour {
+    canvas.saveGState()
+    canvas.clip(to: shotRect.insetBy(dx: -border, dy: -border), mask: clip)
+    canvas.setFillColor(outlineColour)
+    canvas.fill(shotRect.insetBy(dx: -border, dy: -border))
+    canvas.restoreGState()
+}
 canvas.saveGState()
 canvas.clip(to: shotRect, mask: clip)
 canvas.interpolationQuality = .high
