@@ -1,10 +1,10 @@
 package sh.halite.vault
 
-import dev.ensui.halite.core.AccountInfo
-import dev.ensui.halite.core.BackupNeed
-import dev.ensui.halite.core.CodeInfo
-import dev.ensui.halite.core.Vault
-import dev.ensui.halite.core.VaultStore
+import sh.halite.core.AccountInfo
+import sh.halite.core.BackupNeed
+import sh.halite.core.CodeInfo
+import sh.halite.core.Vault
+import sh.halite.core.VaultStore
 
 /**
  * What the app needs from the Rust core (halite-core-android), behind small interfaces so
@@ -76,16 +76,16 @@ interface OpenVault {
 
 class CoreStore(dir: String) : Store {
     private val store = VaultStore(dir)
-    private var restored: dev.ensui.halite.core.BackupContents? = null
+    private var restored: sh.halite.core.BackupContents? = null
 
     override fun exists() = store.exists()
     override fun wrappedKey() = store.wrappedKey()
-    override fun newDataKey() = dev.ensui.halite.core.newDataKey()
+    override fun newDataKey() = sh.halite.core.newDataKey()
     override fun create(dataKey: ByteArray, wrappedKey: ByteArray): OpenVault = CoreVault(store.create(dataKey, wrappedKey))
     override fun open(dataKey: ByteArray): OpenVault = CoreVault(store.open(dataKey))
 
     override fun readBackup(file: ByteArray, passphrase: ByteArray): Int {
-        val contents = dev.ensui.halite.core.openBackup(file, passphrase)
+        val contents = sh.halite.core.openBackup(file, passphrase)
         restored = contents
         return contents.count().toInt()
     }

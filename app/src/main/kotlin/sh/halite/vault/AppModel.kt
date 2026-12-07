@@ -1,9 +1,9 @@
 package sh.halite.vault
 
-import dev.ensui.halite.core.AccountInfo
-import dev.ensui.halite.core.BackupNeed
-import dev.ensui.halite.core.CodeInfo
-import dev.ensui.halite.core.CoreException
+import sh.halite.core.AccountInfo
+import sh.halite.core.BackupNeed
+import sh.halite.core.CodeInfo
+import sh.halite.core.CoreException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
