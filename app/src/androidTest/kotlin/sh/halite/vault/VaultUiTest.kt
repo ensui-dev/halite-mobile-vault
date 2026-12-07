@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onFirst
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
+import androidx.compose.ui.test.junit4.accessibility.disableAccessibilityChecks
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -67,6 +69,12 @@ class VaultUiTest {
         override fun deleteKey() {
             key = null
         }
+        /** Stands in for a fingerprint or face change (the canary, on a phone). */
+        @Volatile var enrolmentChange = false
+        override fun enrolmentChanged() = enrolmentChange
+        override fun renewEnrolmentCheck() {
+            enrolmentChange = false
+        }
         override fun wrapCipher(): Cipher =
             Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key ?: throw NoKeyException()) }
         override fun unwrapCipher(wrapped: ByteArray): Cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
@@ -82,6 +90,7 @@ class VaultUiTest {
     }
 
     private lateinit var host: TestHost
+    private val guard = SoftwareGuard()
 
     @Before fun start() {
         // The Add screen opens the scanner on a phone with a camera; the permission dialog
@@ -91,7 +100,7 @@ class VaultUiTest {
         // Display settings persist on the phone: every test starts with codes shown.
         sh.halite.vault.ui.AppPrefs(InstrumentationRegistry.getInstrumentation().targetContext).changeHideCodes(false)
         val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.resolve("ui-test-${System.nanoTime()}")
-        val model = AppModel(CoreStore(dir.resolve("vault").path), SoftwareGuard(), { cipher, _, _ -> cipher }, Dispatchers.IO)
+        val model = AppModel(CoreStore(dir.resolve("vault").path), guard, { cipher, _, _, _ -> cipher }, Dispatchers.IO)
         host = TestHost(model)
         compose.enableAccessibilityChecks()
         compose.setContent { HaliteVaultApp(host) }
@@ -230,6 +239,28 @@ class VaultUiTest {
         // The locked screen asks at once; the stand-in prompt confirms, so it opens again.
         waitForRow("GitHub Work")
         assertEquals(Phase.UNLOCKED, host.model.state.value.phase)
+    }
+
+    @Test fun changedFingerprintsWarnOnceAfterTheUnlock() {
+        twoAccounts()
+        guard.enrolmentChange = true
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Lock now").performClick()
+        // vault.md §2 (DM29): the vault opens, and Accounts warns once.
+        waitFor("This phone's fingerprints or faces changed. If that wasn't you, change your screen lock.")
+        compose.onRoot().tryPerformAccessibilityChecks()
+        compose.onNodeWithText("Dismiss").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("fingerprints or faces changed", substring = true).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Lock now").performClick()
+        waitForRow("GitHub, me@example.net")
+        compose.onAllNodesWithText("fingerprints or faces changed", substring = true).assertCountEquals(0)
+        // Settings keeps the screen-lock warning under the backup rows.
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Removing this phone's screen lock deletes the key", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     /** Two accounts, backed up, on the Accounts screen. */
@@ -374,7 +405,13 @@ class VaultUiTest {
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("No backup yet").assertIsDisplayed()
         // At the end of Settings, below the fold on a small screen.
-        compose.onNodeWithText("Delete all accounts and start over…").performScrollTo().performClick()
+        // The scroll starts with a row cut off at the bottom of a 720×1280 screen, its text all
+        // below the edge, which the accessibility checks report as unlabelled; it has its label
+        // (TalkBack scrolls a row into view first). Checked again from the next action on.
+        compose.disableAccessibilityChecks()
+        compose.onNodeWithText("Delete all accounts and start over…").performScrollTo()
+        compose.enableAccessibilityChecks()
+        compose.onNodeWithText("Delete all accounts and start over…").performClick()
         waitFor("Type “delete” to confirm", substring = true)
         compose.onNodeWithText("Delete all accounts").assertIsNotEnabled()
         compose.onNodeWithText("Type “delete”").performTextInput("delet")

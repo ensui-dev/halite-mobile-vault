@@ -39,6 +39,11 @@ data class UiState(
     val noScreenLock: Boolean = false,
     /** A restore (first run or key lost) just brought this many accounts; said once on Accounts. */
     val restored: Int? = null,
+    /**
+     * This unlock found the phone's fingerprints or faces changed (DM29): Accounts warns once,
+     * until dismissed or the vault locks.
+     */
+    val enrolmentChanged: Boolean = false,
 )
 
 /** How long the app may stay in the background before it locks itself (decision D31). */
@@ -165,7 +170,7 @@ class AppModel(
             Availability.UNAVAILABLE -> throw Exception("This device can't protect a key with your fingerprint, face or PIN.")
         }
         guard.createKey()
-        val cipher = prompter.authenticate(guard.wrapCipher(), title, "Confirm it's you")
+        val cipher = prompter.authenticate(guard.wrapCipher(), title, "Confirm it's you", screenLockOnly = false)
         val key = store.newDataKey()
         try {
             val wrapped = Wrapped.join(cipher, cipher.doFinal(key))
@@ -188,10 +193,15 @@ class AppModel(
     /** Setup: a new empty vault. */
     suspend fun setup() = guardedBusy { newVault("Protect your codes") { k, w -> store.create(k, w) } }
 
-    /** Unlock: the prompt opens the wrapped key, the core opens the vault. */
+    /**
+     * Unlock: the prompt opens the wrapped key, the core opens the vault. After a change of
+     * fingerprints or faces (DM29) only the screen lock is offered, and once it has opened the
+     * vault, the change counts as seen and Accounts warns once.
+     */
     suspend fun unlock() = guardedBusy {
         val wrapped = withContext(io) { store.wrappedKey() }
-        val cipher = prompter.authenticate(guard.unwrapCipher(wrapped), "Unlock Halite Vault", null)
+        val changed = guard.enrolmentChanged()
+        val cipher = prompter.authenticate(guard.unwrapCipher(wrapped), "Unlock Halite Vault", null, screenLockOnly = changed)
         val out = ByteArray(wrapped.size)
         try {
             val len = Wrapped.open(cipher, wrapped, out)
@@ -204,7 +214,14 @@ class AppModel(
         } finally {
             out.fill(0)
         }
+        if (changed) {
+            guard.renewEnrolmentCheck()
+            _state.update { it.copy(enrolmentChanged = true) }
+        }
     }
+
+    /** The fingerprints-or-faces warning was closed. */
+    fun enrolmentWarningDismissed() = _state.update { it.copy(enrolmentChanged = false) }
 
     private suspend fun guardedBusy(f: suspend () -> Unit) {
         if (_state.value.busy) return

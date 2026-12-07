@@ -18,8 +18,8 @@ import javax.crypto.spec.GCMParameterSpec
 /** Whether the device can protect the vault key with the user's authentication. */
 enum class Availability { READY, NO_SCREEN_LOCK, UNAVAILABLE }
 
-/** The hardware key was invalidated (new biometrics): restore from the backup. */
-class KeyInvalidatedException : Exception("New fingerprints or faces were added to this phone, so Halite Vault's key no longer works.")
+/** The hardware key was invalidated (the screen lock was removed, DM29): restore from the backup. */
+class KeyInvalidatedException : Exception("Halite Vault's key no longer works.")
 
 /** The phone has no screen lock, so no key can be kept behind it. */
 class NoScreenLockException : Exception("Set a screen lock to use Halite Vault")
@@ -30,13 +30,24 @@ class NoKeyException : Exception("Halite Vault's key is missing.")
 /**
  * The hardware key that wraps the vault's data key. Every use needs the user's fingerprint,
  * face or screen-lock PIN (decisions D29, D30): the cipher it hands out only works after the
- * biometric prompt authenticates it.
+ * biometric prompt authenticates it. Only removing the screen lock loses it (DM29); a change of
+ * fingerprints or faces keeps it, and is only noticed through [enrolmentChanged].
  */
 interface KeyGuard {
     fun availability(): Availability
     fun keyExists(): Boolean
     fun createKey()
     fun deleteKey()
+
+    /**
+     * Whether the phone's fingerprints or faces changed since the vault key was made or the
+     * last [renewEnrolmentCheck] (DM29): then that unlock uses the screen lock, and Accounts
+     * warns once.
+     */
+    fun enrolmentChanged(): Boolean
+
+    /** The change was dealt with (the screen lock opened the vault): the next one is noticed afresh. */
+    fun renewEnrolmentCheck()
 
     /** A cipher to wrap a new data key (authenticate it with the prompt first). */
     fun wrapCipher(): Cipher
@@ -56,9 +67,17 @@ object Wrapped {
         cipher.doFinal(wrapped, IV_LEN, wrapped.size - IV_LEN, out, 0)
 }
 
-/** The Android Keystore implementation: AES-256-GCM, StrongBox when the device has it. */
+/**
+ * The Android Keystore implementation: AES-256-GCM, StrongBox when the device has it.
+ *
+ * Fingerprint or face changes are noticed with a canary: a second key that guards nothing, made
+ * like the vault key but invalidated by a biometric enrolment change. The Keystore reports that
+ * when a cipher is initialised, before any prompt, so it can be checked before unlocking. (Android
+ * offers no other way to learn of an enrolment change; BiometricManager doesn't say.)
+ */
 class AndroidKeyGuard(private val context: Context) : KeyGuard {
     private val alias = "halite-vault-key"
+    private val canary = "halite-vault-enrolment"
 
     private fun keyStore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
@@ -76,19 +95,24 @@ class AndroidKeyGuard(private val context: Context) : KeyGuard {
 
     override fun createKey() {
         try {
-            generate(strongBox = true)
+            generate(alias, invalidatedByEnrolment = false, strongBox = true)
         } catch (e: StrongBoxUnavailableException) {
-            generate(strongBox = false)
+            generate(alias, invalidatedByEnrolment = false, strongBox = false)
         }
+        renewEnrolmentCheck()
     }
 
-    private fun generate(strongBox: Boolean) {
-        val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+    /**
+     * Both keys need the fingerprint, face or screen lock for every use, so removing the screen
+     * lock invalidates them. Only the canary is also invalidated by an enrolment change.
+     */
+    private fun generate(name: String, invalidatedByEnrolment: Boolean, strongBox: Boolean) {
+        val spec = KeyGenParameterSpec.Builder(name, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .setUserAuthenticationRequired(true)
-            .setInvalidatedByBiometricEnrollment(true)
+            .setInvalidatedByBiometricEnrollment(invalidatedByEnrolment)
             .setIsStrongBoxBacked(strongBox)
             .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
             .build()
@@ -97,6 +121,28 @@ class AndroidKeyGuard(private val context: Context) : KeyGuard {
 
     override fun deleteKey() {
         keyStore().deleteEntry(alias)
+        keyStore().deleteEntry(canary)
+    }
+
+    override fun enrolmentChanged(): Boolean {
+        val key = keyStore().getKey(canary, null) as? SecretKey
+        if (key == null) {
+            // None yet: nothing to compare with, so start noticing from now.
+            renewEnrolmentCheck()
+            return false
+        }
+        return try {
+            Cipher.getInstance("AES/GCM/NoPadding").init(Cipher.ENCRYPT_MODE, key)
+            false
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            true
+        }
+    }
+
+    override fun renewEnrolmentCheck() {
+        keyStore().deleteEntry(canary)
+        // The canary guards nothing, so the ordinary Keystore is enough.
+        generate(canary, invalidatedByEnrolment = true, strongBox = false)
     }
 
     private fun key(): SecretKey = keyStore().getKey(alias, null) as? SecretKey ?: throw NoKeyException()

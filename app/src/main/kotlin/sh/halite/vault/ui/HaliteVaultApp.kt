@@ -74,6 +74,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material3.Surface
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -244,7 +246,7 @@ private fun SetupScreen(busy: Boolean, status: String?, noScreenLock: Boolean, o
                 )
                 // `detail`: bodyMedium in text.muted.
                 Text(
-                    "After your first account, you'll save an encrypted backup. It's the only way back if this phone's fingerprints or face change.",
+                    "After your first account, you'll save an encrypted backup. It's the only way back if you remove this phone's screen lock.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Halite.colors.textMuted,
                     textAlign = TextAlign.Center,
@@ -329,7 +331,8 @@ private fun KeyLostScreen(noScreenLock: Boolean, vm: VaultHost) {
                     modifier = Modifier.semantics { heading() },
                 )
                 Text(
-                    "A fingerprint or face was added to this phone, or its screen lock was removed, so the key that opens your accounts stopped working. Restore them from your backup file.",
+                    // DM29: only removing the screen lock loses the key.
+                    "This phone's screen lock was removed, so the key that opens your accounts was deleted. Set a screen lock, then restore them from your backup file.",
                     textAlign = TextAlign.Center,
                 )
                 Button(onClick = { restoring = true }, modifier = Modifier.fillMaxWidth()) { Text("Restore from backup file") }
@@ -647,6 +650,23 @@ private fun Unlocked(vm: VaultHost) {
                 modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
                 color = if (ending) Halite.colors.warning else MaterialTheme.colorScheme.primary,
             )
+            // vault.md §2 (DM29): once, after an unlock that found the fingerprints or faces changed.
+            if (state.enrolmentChanged) {
+                Surface(color = Halite.colors.warningSubtle, contentColor = Halite.colors.warningSubtleOn) {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(HaliteIcons.Warning, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Text(
+                            "This phone's fingerprints or faces changed. If that wasn't you, change your screen lock.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                        TextButton(
+                            onClick = { vm.model.enrolmentWarningDismissed() },
+                            colors = ButtonDefaults.textButtonColors(contentColor = Halite.colors.warningSubtleOn),
+                        ) { Text("Dismiss") }
+                    }
+                }
+            }
             if (state.backupNeed == BackupNeed.STALE) {
                 ListItem(
                     headlineContent = { Text(sh.halite.vault.backupGap(state.notBackedUp)) },
@@ -1296,6 +1316,10 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
                     Text(done.title, style = MaterialTheme.typography.titleMedium)
                     Text(done.detail)
                 }
+                // vault.md §6 (DM29): once saved, why the file matters.
+                if (done is sh.halite.vault.BackupOutcome.Saved) {
+                    WarningNote("Removing this phone's screen lock deletes the key to your accounts. This file and its passphrase are then the only way back.")
+                }
                 Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Done") }
             }
         }
@@ -1317,7 +1341,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
             // vault.md section 6, step 1: the explanation, and the first time why it's needed now.
             Text("Saves an encrypted copy of your accounts. Keep it somewhere other than this phone.")
             if (required) {
-                Text("This is needed once, now: if fingerprints or a face are added to this phone, or its screen lock is removed, your accounts can only come back from a backup.")
+                Text("This is needed once, now: if this phone's screen lock is removed, your accounts can only come back from a backup.")
             }
             // Step 2: a live count while it's short; a mismatch said as soon as the second is complete.
             PassphraseField(
@@ -1434,6 +1458,15 @@ private fun displayName(context: android.content.Context, uri: android.net.Uri):
     }
 }.getOrNull()
 
+/** A persistent warning in pattern 17's style: the `warning` glyph, then the sentence (DM29). */
+@Composable
+private fun WarningNote(text: String, modifier: Modifier = Modifier) {
+    Row(modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(HaliteIcons.Warning, contentDescription = null, tint = Halite.colors.warning, modifier = Modifier.size(20.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
 /** A date as Settings and Restore say it: "3 November 2026" (the phone's language and format). */
 private fun longDate(ms: Long): String =
     java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG)
@@ -1517,6 +1550,11 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
                 supportingContent = { Text("Adds the accounts from a backup file.") },
                 modifier = Modifier.clickable(role = Role.Button, onClick = onRestore),
             )
+            // vault.md §8 (DM29): always there, under the backup rows.
+            WarningNote(
+                "Removing this phone's screen lock deletes the key to your accounts. Before you remove it, check that your backup file is up to date and that you know its passphrase.",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
             var reminders by remember { mutableStateOf(vm.model.remindersEnabled) }
             val context = LocalContext.current
             var notificationsOn by remember { mutableStateOf(sh.halite.vault.BackupReminderWorker.allowed(context)) }
@@ -1552,6 +1590,8 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
             ListItem(
                 headlineContent = { Text("Auto-lock") },
                 supportingContent = { Text("Locks after 1 minute away.") },
+                // One stop for screen readers, like the rows that are actions.
+                modifier = Modifier.semantics(mergeDescendants = true) {},
             )
             // About: the version, then the licences.
             Text(
@@ -1559,7 +1599,10 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
                 style = MaterialTheme.typography.titleSmall, // title.group
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
             )
-            ListItem(headlineContent = { Text("Halite Vault ${sh.halite.vault.BuildConfig.VERSION_NAME}") })
+            ListItem(
+                headlineContent = { Text("Halite Vault ${sh.halite.vault.BuildConfig.VERSION_NAME}") },
+                modifier = Modifier.semantics(mergeDescendants = true) {},
+            )
             ListItem(
                 headlineContent = { Text("Licences") },
                 supportingContent = { Text("The open-source software in Halite Vault.") },

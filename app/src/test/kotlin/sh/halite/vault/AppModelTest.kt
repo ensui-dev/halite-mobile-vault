@@ -22,6 +22,12 @@ class AppModelTest {
         var key: SecretKey? = null
         var invalidated = false
         var availability = Availability.READY
+        /** Fingerprints or faces changed since the last check (the canary, on a phone). */
+        var enrolmentChange = false
+        override fun enrolmentChanged() = enrolmentChange
+        override fun renewEnrolmentCheck() {
+            enrolmentChange = false
+        }
         override fun availability() = availability
         override fun keyExists() = key != null
         override fun createKey() {
@@ -117,7 +123,7 @@ class AppModelTest {
     }
 
     /** The prompt, as if the person confirmed at once. */
-    private val confirm = Prompter { cipher, _, _ -> cipher }
+    private val confirm = Prompter { cipher, _, _, _ -> cipher }
 
     private class FakeReminders : ReminderStore {
         var s = ReminderState()
@@ -125,8 +131,55 @@ class AppModelTest {
         override fun save(state: ReminderState) { s = state }
     }
 
-    private fun model(store: FakeStore, guard: FakeGuard, reminders: ReminderStore = FakeReminders(), clock: () -> Long = { 1_000_000L }) =
-        AppModel(store, guard, confirm, Dispatchers.Unconfined, clock, reminders)
+    private fun model(
+        store: FakeStore,
+        guard: FakeGuard,
+        reminders: ReminderStore = FakeReminders(),
+        clock: () -> Long = { 1_000_000L },
+        prompter: Prompter = confirm,
+    ) = AppModel(store, guard, prompter, Dispatchers.Unconfined, clock, reminders)
+
+    @Test fun changedFingerprintsKeepTheKeyUseTheScreenLockAndWarnOnce() = runTest {
+        val store = FakeStore()
+        val guard = FakeGuard()
+        val screenLockOnly = mutableListOf<Boolean>()
+        val m = model(store, guard, prompter = { cipher, _, _, only -> screenLockOnly += only; cipher })
+        m.setup()
+        m.lock()
+        guard.enrolmentChange = true
+        m.unlock()
+        assertEquals("DM29: the key still opens the vault", Phase.UNLOCKED, m.state.value.phase)
+        assertEquals("only the screen lock is offered", true, screenLockOnly.last())
+        assertTrue("Accounts warns", m.state.value.enrolmentChanged)
+        assertFalse("the change counts as seen", guard.enrolmentChange)
+        m.enrolmentWarningDismissed()
+        assertFalse(m.state.value.enrolmentChanged)
+        m.lock()
+        m.unlock()
+        assertEquals("fingerprints and faces again", false, screenLockOnly.last())
+        assertFalse("the warning was once", m.state.value.enrolmentChanged)
+    }
+
+    @Test fun theWarningGoesWithTheLockAndACancelledUnlockKeepsTheChange() = runTest {
+        val store = FakeStore()
+        val guard = FakeGuard()
+        var cancel = false
+        val m = model(store, guard, prompter = { cipher, _, _, _ -> if (cancel) throw CancelledException() else cipher })
+        m.setup()
+        m.lock()
+        guard.enrolmentChange = true
+        cancel = true
+        m.unlock()
+        assertEquals(Phase.LOCKED, m.state.value.phase)
+        assertTrue("still to be dealt with", guard.enrolmentChange)
+        cancel = false
+        m.unlock()
+        assertTrue(m.state.value.enrolmentChanged)
+        // Not closed: gone after that open (vault.md §2).
+        m.lock()
+        m.unlock()
+        assertFalse(m.state.value.enrolmentChanged)
+    }
 
     @Test fun setupUnlockAndLock() = runTest {
         val store = FakeStore()
@@ -199,7 +252,7 @@ class AppModelTest {
         guard.availability = Availability.READY
         m.recheckScreenLock()
         assertFalse("a lock was set: back to the welcome screen", m.state.value.noScreenLock)
-        val cancelling = AppModel(store, guard, { _, _, _ -> throw CancelledException() }, Dispatchers.Unconfined)
+        val cancelling = AppModel(store, guard, { _, _, _, _ -> throw CancelledException() }, Dispatchers.Unconfined)
         cancelling.setup()
         assertEquals(Phase.SETUP, cancelling.state.value.phase)
         assertNull("a cancelled prompt says nothing", cancelling.state.value.status)
@@ -207,7 +260,7 @@ class AppModelTest {
 
     @Test fun autoLockAfterAMinuteAway() = runTest {
         var t = 0L
-        val m = model(FakeStore(), FakeGuard()) { t }
+        val m = model(FakeStore(), FakeGuard(), clock = { t })
         m.setup()
         m.onBackground()
         t += 3_000
@@ -260,7 +313,7 @@ class AppModelTest {
 
     @Test fun theNextCodeShowsInTheLastFiveSeconds() = runTest {
         var t = 30_000L * 1000 // the start of a 30 s window, in ms
-        val m = model(FakeStore(), FakeGuard()) { t }
+        val m = model(FakeStore(), FakeGuard(), clock = { t })
         m.setup()
         m.addLink("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP".toByteArray())
         assertTrue("not yet", m.state.value.next.isEmpty())

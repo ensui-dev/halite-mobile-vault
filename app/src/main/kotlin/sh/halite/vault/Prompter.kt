@@ -15,13 +15,16 @@ class CancelledException : Exception("Cancelled.")
 
 /** Shows the system prompt and authenticates a Keystore cipher with it. */
 fun interface Prompter {
-    /** The authenticated cipher; [CancelledException] if dismissed. */
-    suspend fun authenticate(cipher: Cipher, title: String, subtitle: String?): Cipher
+    /**
+     * The authenticated cipher; [CancelledException] if dismissed. With [screenLockOnly], only
+     * the screen lock is offered, not a fingerprint or face (DM29, after they changed).
+     */
+    suspend fun authenticate(cipher: Cipher, title: String, subtitle: String?, screenLockOnly: Boolean): Cipher
 }
 
 /** androidx.biometric's prompt: fingerprint, face or the screen-lock PIN (D29). */
 class BiometricPrompter(private val activity: () -> FragmentActivity) : Prompter {
-    override suspend fun authenticate(cipher: Cipher, title: String, subtitle: String?): Cipher =
+    override suspend fun authenticate(cipher: Cipher, title: String, subtitle: String?, screenLockOnly: Boolean): Cipher =
         suspendCancellableCoroutine { cont ->
             val host = activity()
             val prompt = BiometricPrompt(
@@ -43,7 +46,8 @@ class BiometricPrompter(private val activity: () -> FragmentActivity) : Prompter
             val info = BiometricPrompt.PromptInfo.Builder()
                 .setTitle(title)
                 .apply { if (!subtitle.isNullOrEmpty()) setSubtitle(subtitle) }
-                .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
+                // The screen lock alone with a CryptoObject needs API 30, the app's minimum.
+                .setAllowedAuthenticators(if (screenLockOnly) DEVICE_CREDENTIAL else BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
                 .build()
             prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
             cont.invokeOnCancellation { prompt.cancelAuthentication() }
