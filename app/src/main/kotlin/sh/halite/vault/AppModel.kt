@@ -37,6 +37,13 @@ data class UiState(
     val highlighted: Set<Long> = emptySet(),
     /** Setup or restore found no screen lock: the pattern-17 state shows until one is set. */
     val noScreenLock: Boolean = false,
+    /** A restore (first run or key lost) just brought this many accounts; said once on Accounts. */
+    val restored: Int? = null,
+    /**
+     * This unlock found the phone's fingerprints or faces changed (DM29): Accounts warns once,
+     * until dismissed or the vault locks.
+     */
+    val enrolmentChanged: Boolean = false,
 )
 
 /** How long the app may stay in the background before it locks itself (decision D31). */
@@ -97,6 +104,9 @@ class AppModel(
             reminders.save(r.copy(changed = changed, notBackedUp = notBackedUp))
         }
     }
+
+    /** When the last backup was saved or restored (ms), or null if there's none yet. */
+    val lastBackupAt: Long? get() = reminders.load().lastBackupAt.takeIf { it > 0 }
 
     /** The backup reminder's switch (DM9: on by default). */
     val remindersEnabled: Boolean get() = reminders.load().enabled
@@ -160,7 +170,7 @@ class AppModel(
             Availability.UNAVAILABLE -> throw Exception("This device can't protect a key with your fingerprint, face or PIN.")
         }
         guard.createKey()
-        val cipher = prompter.authenticate(guard.wrapCipher(), title, "Confirm it's you")
+        val cipher = prompter.authenticate(guard.wrapCipher(), title, "Confirm it's you", screenLockOnly = false)
         val key = store.newDataKey()
         try {
             val wrapped = Wrapped.join(cipher, cipher.doFinal(key))
@@ -183,10 +193,15 @@ class AppModel(
     /** Setup: a new empty vault. */
     suspend fun setup() = guardedBusy { newVault("Protect your codes") { k, w -> store.create(k, w) } }
 
-    /** Unlock: the prompt opens the wrapped key, the core opens the vault. */
+    /**
+     * Unlock: the prompt opens the wrapped key, the core opens the vault. After a change of
+     * fingerprints or faces (DM29) only the screen lock is offered, and once it has opened the
+     * vault, the change counts as seen and Accounts warns once.
+     */
     suspend fun unlock() = guardedBusy {
         val wrapped = withContext(io) { store.wrappedKey() }
-        val cipher = prompter.authenticate(guard.unwrapCipher(wrapped), "Unlock Halite Vault", null)
+        val changed = guard.enrolmentChanged()
+        val cipher = prompter.authenticate(guard.unwrapCipher(wrapped), "Unlock Halite Vault", null, screenLockOnly = changed)
         val out = ByteArray(wrapped.size)
         try {
             val len = Wrapped.open(cipher, wrapped, out)
@@ -199,7 +214,14 @@ class AppModel(
         } finally {
             out.fill(0)
         }
+        if (changed) {
+            guard.renewEnrolmentCheck()
+            _state.update { it.copy(enrolmentChanged = true) }
+        }
     }
+
+    /** The fingerprints-or-faces warning was closed. */
+    fun enrolmentWarningDismissed() = _state.update { it.copy(enrolmentChanged = false) }
 
     private suspend fun guardedBusy(f: suspend () -> Unit) {
         if (_state.value.busy) return
@@ -223,7 +245,11 @@ class AppModel(
 
     /** Deletes the vault and its key (after the person confirmed). */
     suspend fun startOver() {
-        lock()
+        // Straight to setup: through the locked state, the lock screen would start an unlock
+        // that fails once the vault is gone and leaves its error on the welcome screen.
+        vault?.lock()
+        vault = null
+        _state.value = UiState(phase = Phase.SETUP)
         withContext(io) { store.delete() }
         guard.deleteKey()
         _state.value = UiState(phase = Phase.SETUP)
@@ -241,20 +267,33 @@ class AppModel(
         link.fill(0)
     }
 
-    /** A camera frame from the scanner: true once a setup code was found and added. */
-    fun addFromFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int): Result<Boolean> = try {
-        val id = vault?.addFromFrame(luma, width, height, rowStride)
-        if (id != null) {
+    /** A camera frame from the scanner; a setup code found is added (and highlighted). */
+    fun scanFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int): Result<Scan> = try {
+        val v = vault ?: return Result.failure(IllegalStateException("Halite Vault is locked."))
+        val scan = v.scanFrame(luma, width, height, rowStride)
+        if (scan is Scan.Added) {
             refresh()
-            _state.update { it.copy(highlighted = setOf(id)) }
+            _state.update { it.copy(highlighted = setOf(scan.id)) }
         }
-        Result.success(id != null)
+        Result.success(scan)
     } catch (e: CoreException) {
         Result.failure(e)
     }
 
     fun edit(id: Long, issuer: String, account: String): String? = try {
         vault?.edit(id, issuer, account)
+        refresh()
+        null
+    } catch (e: CoreException) {
+        e.message
+    }
+
+    /**
+     * Sets an account's Website (vault.md §5, DM26): the core shortens a pasted address to the
+     * website and refuses what can't be one. Returns the core's sentence to show, or null.
+     */
+    fun setWebsite(id: Long, website: String): String? = try {
+        vault?.setWebsite(id, website.trim())
         refresh()
         null
     } catch (e: CoreException) {
@@ -308,13 +347,20 @@ class AppModel(
         passphrase.fill(0)
     }
 
-    /** Restore, step 2: a new key behind the prompt and a new vault with the backup's accounts. */
-    suspend fun restore() = guardedBusy {
+    /**
+     * Restore, step 2: a new key behind the prompt and a new vault with the backup's [count]
+     * accounts, which Accounts then says ("Restored 3 accounts.").
+     */
+    suspend fun restore(count: Int) = guardedBusy {
         vault?.lock()
         vault = null
         newVault("Restore your codes") { k, w -> store.createRestored(k, w) }
         backedUpNow()
+        _state.update { it.copy(restored = count) }
     }
+
+    /** "Restored 3 accounts." was shown. */
+    fun restoredShown() = _state.update { it.copy(restored = null) }
 
     /**
      * Restoring from Settings (DM13), after [readBackup]: adds the backup's accounts that

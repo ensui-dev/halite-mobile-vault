@@ -3,6 +3,7 @@ package sh.halite.vault
 import sh.halite.core.AccountInfo
 import sh.halite.core.BackupNeed
 import sh.halite.core.CodeInfo
+import sh.halite.core.ScanResult
 import sh.halite.core.Vault
 import sh.halite.core.VaultStore
 
@@ -65,8 +66,12 @@ interface OpenVault {
     fun accounts(query: String): List<AccountInfo>
     fun codes(unixTime: Long): List<CodeInfo>
     fun addLink(link: ByteArray): Long
-    fun addFromFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int): Long?
+    /** A camera frame's brightness plane: a setup code found and added, another QR code, or none. */
+    fun scanFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int): Scan
     fun edit(id: Long, issuer: String, account: String)
+
+    /** The optional Website (DM26); "" clears it. The core checks and shortens it. */
+    fun setWebsite(id: Long, website: String)
     fun remove(id: Long)
     fun backupNeed(): BackupNeed
     fun backup(passphrase: ByteArray): ByteArray
@@ -111,9 +116,14 @@ class CoreVault(internal val vault: Vault) : OpenVault {
     override fun accounts(query: String) = vault.accounts(query)
     override fun codes(unixTime: Long) = vault.codes(unixTime.toULong())
     override fun addLink(link: ByteArray) = vault.addLink(link).toLong()
-    override fun addFromFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int) =
-        vault.addFromFrame(luma, width.toUInt(), height.toUInt(), rowStride.toUInt())?.toLong()
+    override fun scanFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int): Scan =
+        when (val r = vault.scanFrame(luma, width.toUInt(), height.toUInt(), rowStride.toUInt())) {
+            is ScanResult.Added -> Scan.Added(r.id.toLong())
+            is ScanResult.NotASetupCode -> Scan.NotASetupCode
+            is ScanResult.Nothing -> Scan.Nothing
+        }
     override fun edit(id: Long, issuer: String, account: String) = vault.edit(id.toULong(), issuer, account)
+    override fun setWebsite(id: Long, website: String) = vault.setWebsite(id.toULong(), website)
     override fun remove(id: Long) = vault.remove(id.toULong())
     override fun backupNeed() = vault.backupNeed()
     override fun backup(passphrase: ByteArray) = vault.backup(passphrase)

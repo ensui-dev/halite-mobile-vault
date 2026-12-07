@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onFirst
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
+import androidx.compose.ui.test.junit4.accessibility.disableAccessibilityChecks
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -67,6 +69,12 @@ class VaultUiTest {
         override fun deleteKey() {
             key = null
         }
+        /** Stands in for a fingerprint or face change (the canary, on a phone). */
+        @Volatile var enrolmentChange = false
+        override fun enrolmentChanged() = enrolmentChange
+        override fun renewEnrolmentCheck() {
+            enrolmentChange = false
+        }
         override fun wrapCipher(): Cipher =
             Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key ?: throw NoKeyException()) }
         override fun unwrapCipher(wrapped: ByteArray): Cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
@@ -82,6 +90,7 @@ class VaultUiTest {
     }
 
     private lateinit var host: TestHost
+    private val guard = SoftwareGuard()
 
     @Before fun start() {
         // The Add screen opens the scanner on a phone with a camera; the permission dialog
@@ -91,7 +100,7 @@ class VaultUiTest {
         // Display settings persist on the phone: every test starts with codes shown.
         sh.halite.vault.ui.AppPrefs(InstrumentationRegistry.getInstrumentation().targetContext).changeHideCodes(false)
         val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.resolve("ui-test-${System.nanoTime()}")
-        val model = AppModel(CoreStore(dir.resolve("vault").path), SoftwareGuard(), { cipher, _, _ -> cipher }, Dispatchers.IO)
+        val model = AppModel(CoreStore(dir.resolve("vault").path), guard, { cipher, _, _, _ -> cipher }, Dispatchers.IO)
         host = TestHost(model)
         compose.enableAccessibilityChecks()
         compose.setContent { HaliteVaultApp(host) }
@@ -212,8 +221,16 @@ class VaultUiTest {
         compose.onRoot().tryPerformAccessibilityChecks()
         compose.onNodeWithText("Edit").performClick()
         compose.onNodeWithText("GitHub").performTextReplacement("GitHub Work")
+        // Website (DM26): what can't be one is refused with the core's sentence, nothing saved.
+        compose.onNodeWithText("Website").performTextInput("not a website")
+        compose.onNodeWithText("Save").performClick()
+        until { compose.onAllNodesWithText("Where you use these codes", substring = true).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Edit account").assertIsDisplayed()
+        // A pasted address is shortened to the website.
+        compose.onNodeWithText("Website").performTextReplacement("https://github.com/login")
         compose.onNodeWithText("Save").performClick()
         waitForRow("GitHub Work")
+        assertEquals("github.com", host.model.state.value.accounts.first { it.title == "GitHub Work" }.websiteDisplay)
         compose.onRoot().tryPerformAccessibilityChecks()
 
         // Lock now and Settings are in the ⋮ menu.
@@ -222,6 +239,28 @@ class VaultUiTest {
         // The locked screen asks at once; the stand-in prompt confirms, so it opens again.
         waitForRow("GitHub Work")
         assertEquals(Phase.UNLOCKED, host.model.state.value.phase)
+    }
+
+    @Test fun changedFingerprintsWarnOnceAfterTheUnlock() {
+        twoAccounts()
+        guard.enrolmentChange = true
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Lock now").performClick()
+        // vault.md §2 (DM29): the vault opens, and Accounts warns once.
+        waitFor("This phone's fingerprints or faces changed. If that wasn't you, change your screen lock.")
+        compose.onRoot().tryPerformAccessibilityChecks()
+        compose.onNodeWithText("Dismiss").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("fingerprints or faces changed", substring = true).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Lock now").performClick()
+        waitForRow("GitHub, me@example.net")
+        compose.onAllNodesWithText("fingerprints or faces changed", substring = true).assertCountEquals(0)
+        // Settings keeps the screen-lock warning under the backup rows.
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Removing this phone's screen lock deletes the key", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     /** Two accounts, backed up, on the Accounts screen. */
@@ -249,7 +288,29 @@ class VaultUiTest {
         compose.onRoot().tryPerformAccessibilityChecks()
         compose.onNode(hasText("Edit") and hasClickAction()).performClick()
         waitFor("Edit account")
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        // vault.md §5: the code large with [Copy code], and Delete Forge… on the screen.
+        compose.onNodeWithText("Copy code").performClick()
+        waitFor("Copied")
+        compose.onNodeWithText("Delete Forge…").assertIsDisplayed()
+        compose.onRoot().tryPerformAccessibilityChecks()
+        // Pattern 12: Back with changes asks first; Keep editing stays, Leave drops them.
+        compose.onNodeWithText("Forge").performTextReplacement("Forge Ops")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor("Leave without saving?")
+        compose.onNodeWithText("Your changes to Forge are lost.").assertIsDisplayed()
+        compose.onNodeWithText("Keep editing").performClick()
+        compose.onNodeWithText("Edit account").assertIsDisplayed()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Leave").performClick()
+        waitForRow("Forge, ops@example.net")
+        // The core's sentence for an empty account name, under the field.
+        compose.onNodeWithContentDescription("Forge, ops@example.net, code", substring = true).performTouchInput { longClick() }
+        compose.onNodeWithText("Edit").performClick()
+        compose.onNodeWithText("ops@example.net").performTextReplacement("")
+        compose.onNodeWithText("Save").performClick()
+        waitFor("The account name can't be empty.")
+        compose.onNodeWithText("Account").performTextInput("ops@example.net")
+        compose.onNodeWithText("Save").performClick()
         waitForRow("Forge, ops@example.net")
 
         // Delete… asks first, naming the account; Cancel keeps it.
@@ -269,7 +330,12 @@ class VaultUiTest {
         twoAccounts()
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Hide codes").performClick()
+        // vault.md §8: the backup row says when, and what isn't in it yet.
+        compose.onNodeWithText("Back up now").assertIsDisplayed()
+        compose.onNodeWithText("Last backup:", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("1 account isn't in your backup yet.").assertIsDisplayed()
+        compose.onNodeWithText("About").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Hide codes").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Back").performClick()
         waitForRow("GitHub, me@example.net, code hidden")
         compose.onRoot().tryPerformAccessibilityChecks()
@@ -295,6 +361,44 @@ class VaultUiTest {
         compose.onNodeWithContentDescription("Show code for GitHub").performClick()
         until { rows("GitHub, me@example.net, code hidden").isEmpty() && rows("GitHub, me@example.net, code").isNotEmpty() }
         compose.waitUntil(15_000) { rows("GitHub, me@example.net, code hidden").isNotEmpty() }
+
+        // The account screen does the same with its big code (vault.md §5).
+        compose.onNodeWithContentDescription("Forge, ops@example.net, code", substring = true).performTouchInput { longClick() }
+        compose.onNodeWithText("Edit").performClick()
+        waitFor("Edit account")
+        compose.onNodeWithContentDescription("Code hidden").assertIsDisplayed()
+        compose.onNodeWithText("Copy code").performClick()
+        waitFor("Copied")
+        compose.onNodeWithContentDescription("Code hidden").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Show code for Forge").performClick()
+        until { compose.onAllNodesWithContentDescription("Code hidden").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithContentDescription("Hide code for Forge").performClick()
+        compose.onNodeWithContentDescription("Code hidden").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Show code for Forge").performClick()
+        compose.waitUntil(15_000) { compose.onAllNodesWithContentDescription("Code hidden").fetchSemanticsNodes().isNotEmpty() }
+        compose.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test fun aRestoreOnFirstRunSaysHowManyCameBack() {
+        twoAccounts()
+        // A real backup from the real core, then start over and restore it (the system file
+        // picker can't be driven from here, so the file goes straight to the model).
+        var file: ByteArray? = null
+        host.launch { file = backup("correct horse battery staple".toByteArray()).getOrThrow() }
+        until { file != null }
+        host.launch { startOver() }
+        waitFor("Get started")
+        compose.onNodeWithText("Restore from backup file").performClick()
+        waitFor("Choose backup file")
+        compose.onNodeWithText("Passphrase").assertIsDisplayed()
+        compose.onRoot().tryPerformAccessibilityChecks()
+        host.launch {
+            val n = readBackup(file!!, "correct horse battery staple".toByteArray()).getOrThrow()
+            restore(n)
+        }
+        waitFor("Restored 2 accounts.")
+        waitForRow("GitHub, me@example.net")
+        waitForRow("Forge, ops@example.net")
     }
 
     @Test fun theFirstBackupsOnlyWayOutDeletesTheAccount() {
@@ -315,8 +419,15 @@ class VaultUiTest {
         waitFor("No accounts yet")
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("No backup yet").assertIsDisplayed()
         // At the end of Settings, below the fold on a small screen.
-        compose.onNodeWithText("Delete all accounts and start over…").performScrollTo().performClick()
+        // The scroll starts with a row cut off at the bottom of a 720×1280 screen, its text all
+        // below the edge, which the accessibility checks report as unlabelled; it has its label
+        // (TalkBack scrolls a row into view first). Checked again from the next action on.
+        compose.disableAccessibilityChecks()
+        compose.onNodeWithText("Delete all accounts and start over…").performScrollTo()
+        compose.enableAccessibilityChecks()
+        compose.onNodeWithText("Delete all accounts and start over…").performClick()
         waitFor("Type “delete” to confirm", substring = true)
         compose.onNodeWithText("Delete all accounts").assertIsNotEnabled()
         compose.onNodeWithText("Type “delete”").performTextInput("delet")

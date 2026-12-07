@@ -3,6 +3,7 @@ package sh.halite.vault
 import sh.halite.core.AccountInfo
 import sh.halite.core.BackupNeed
 import sh.halite.core.CodeInfo
+import sh.halite.core.CoreException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -21,6 +22,12 @@ class AppModelTest {
         var key: SecretKey? = null
         var invalidated = false
         var availability = Availability.READY
+        /** Fingerprints or faces changed since the last check (the canary, on a phone). */
+        var enrolmentChange = false
+        override fun enrolmentChanged() = enrolmentChange
+        override fun renewEnrolmentCheck() {
+            enrolmentChange = false
+        }
         override fun availability() = availability
         override fun keyExists() = key != null
         override fun createKey() {
@@ -60,8 +67,13 @@ class AppModelTest {
             pending = true
             return id
         }
-        override fun addFromFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int): Long? = null
+        override fun scanFrame(luma: ByteArray, width: Int, height: Int, rowStride: Int): Scan = Scan.Nothing
         override fun edit(id: Long, issuer: String, account: String) {}
+        override fun setWebsite(id: Long, website: String) {
+            if (website.contains(' ')) throw CoreException.InvalidEdit("Enter a website like github.com.")
+            val i = items.indexOfFirst { it.id.toLong() == id }
+            items[i] = items[i].copy(website = website, websiteDisplay = website)
+        }
         override fun remove(id: Long) {
             items.removeAll { it.id.toLong() == id }
         }
@@ -104,14 +116,17 @@ class AppModelTest {
             repeat(mergeResult.added) { v.addLink("otpauth://totp/Merged$it:me?secret=JBSWY3DPEHPK3PXP".toByteArray()) }
             return mergeResult
         }
+        /** Called as the vault is deleted, to look at the model's state then. */
+        var onDelete: () -> Unit = {}
         override fun delete() {
+            onDelete()
             wrapped = null
             vault = null
         }
     }
 
     /** The prompt, as if the person confirmed at once. */
-    private val confirm = Prompter { cipher, _, _ -> cipher }
+    private val confirm = Prompter { cipher, _, _, _ -> cipher }
 
     private class FakeReminders : ReminderStore {
         var s = ReminderState()
@@ -119,8 +134,68 @@ class AppModelTest {
         override fun save(state: ReminderState) { s = state }
     }
 
-    private fun model(store: FakeStore, guard: FakeGuard, reminders: ReminderStore = FakeReminders(), clock: () -> Long = { 1_000_000L }) =
-        AppModel(store, guard, confirm, Dispatchers.Unconfined, clock, reminders)
+    private fun model(
+        store: FakeStore,
+        guard: FakeGuard,
+        reminders: ReminderStore = FakeReminders(),
+        clock: () -> Long = { 1_000_000L },
+        prompter: Prompter = confirm,
+    ) = AppModel(store, guard, prompter, Dispatchers.Unconfined, clock, reminders)
+
+    @Test fun startingOverGoesStraightToSetup() = runTest {
+        val store = FakeStore()
+        val m = model(store, FakeGuard())
+        m.setup()
+        // While the vault is deleted the lock screen mustn't show: it would start an unlock.
+        var phaseThen: Phase? = null
+        store.onDelete = { phaseThen = m.state.value.phase }
+        m.startOver()
+        assertEquals(Phase.SETUP, phaseThen)
+        assertEquals(Phase.SETUP, m.state.value.phase)
+        assertNull(m.state.value.status)
+    }
+
+    @Test fun changedFingerprintsKeepTheKeyUseTheScreenLockAndWarnOnce() = runTest {
+        val store = FakeStore()
+        val guard = FakeGuard()
+        val screenLockOnly = mutableListOf<Boolean>()
+        val m = model(store, guard, prompter = { cipher, _, _, only -> screenLockOnly += only; cipher })
+        m.setup()
+        m.lock()
+        guard.enrolmentChange = true
+        m.unlock()
+        assertEquals("DM29: the key still opens the vault", Phase.UNLOCKED, m.state.value.phase)
+        assertEquals("only the screen lock is offered", true, screenLockOnly.last())
+        assertTrue("Accounts warns", m.state.value.enrolmentChanged)
+        assertFalse("the change counts as seen", guard.enrolmentChange)
+        m.enrolmentWarningDismissed()
+        assertFalse(m.state.value.enrolmentChanged)
+        m.lock()
+        m.unlock()
+        assertEquals("fingerprints and faces again", false, screenLockOnly.last())
+        assertFalse("the warning was once", m.state.value.enrolmentChanged)
+    }
+
+    @Test fun theWarningGoesWithTheLockAndACancelledUnlockKeepsTheChange() = runTest {
+        val store = FakeStore()
+        val guard = FakeGuard()
+        var cancel = false
+        val m = model(store, guard, prompter = { cipher, _, _, _ -> if (cancel) throw CancelledException() else cipher })
+        m.setup()
+        m.lock()
+        guard.enrolmentChange = true
+        cancel = true
+        m.unlock()
+        assertEquals(Phase.LOCKED, m.state.value.phase)
+        assertTrue("still to be dealt with", guard.enrolmentChange)
+        cancel = false
+        m.unlock()
+        assertTrue(m.state.value.enrolmentChanged)
+        // Not closed: gone after that open (vault.md §2).
+        m.lock()
+        m.unlock()
+        assertFalse(m.state.value.enrolmentChanged)
+    }
 
     @Test fun setupUnlockAndLock() = runTest {
         val store = FakeStore()
@@ -147,6 +222,17 @@ class AppModelTest {
         assertEquals(1, m.state.value.accountCount)
     }
 
+    @Test fun aWebsiteIsSetOrItsSentenceReturned() = runTest {
+        val m = model(FakeStore(), FakeGuard())
+        m.setup()
+        m.addLink("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP".toByteArray())
+        assertNull(m.setWebsite(1, " github.com "))
+        assertEquals("github.com", m.state.value.accounts.single().websiteDisplay)
+        // The core's sentence, as written.
+        assertEquals("Enter a website like github.com.", m.setWebsite(1, "not a site"))
+        assertEquals("github.com", m.state.value.accounts.single().websiteDisplay)
+    }
+
     @Test fun anInvalidatedKeyLeadsToRestore() = runTest {
         val store = FakeStore()
         val guard = FakeGuard()
@@ -159,8 +245,11 @@ class AppModelTest {
         guard.invalidated = false
 
         assertEquals(1, m.readBackup("file".toByteArray(), "pass".toByteArray()).getOrThrow())
-        m.restore()
+        m.restore(1)
         assertEquals(Phase.UNLOCKED, m.state.value.phase)
+        assertEquals("Accounts says how many came back", 1, m.state.value.restored)
+        m.restoredShown()
+        assertNull(m.state.value.restored)
     }
 
     @Test fun cancellingAndNoScreenLockAreReported() = runTest {
@@ -179,7 +268,7 @@ class AppModelTest {
         guard.availability = Availability.READY
         m.recheckScreenLock()
         assertFalse("a lock was set: back to the welcome screen", m.state.value.noScreenLock)
-        val cancelling = AppModel(store, guard, { _, _, _ -> throw CancelledException() }, Dispatchers.Unconfined)
+        val cancelling = AppModel(store, guard, { _, _, _, _ -> throw CancelledException() }, Dispatchers.Unconfined)
         cancelling.setup()
         assertEquals(Phase.SETUP, cancelling.state.value.phase)
         assertNull("a cancelled prompt says nothing", cancelling.state.value.status)
@@ -187,7 +276,7 @@ class AppModelTest {
 
     @Test fun autoLockAfterAMinuteAway() = runTest {
         var t = 0L
-        val m = model(FakeStore(), FakeGuard()) { t }
+        val m = model(FakeStore(), FakeGuard(), clock = { t })
         m.setup()
         m.onBackground()
         t += 3_000
@@ -240,7 +329,7 @@ class AppModelTest {
 
     @Test fun theNextCodeShowsInTheLastFiveSeconds() = runTest {
         var t = 30_000L * 1000 // the start of a 30 s window, in ms
-        val m = model(FakeStore(), FakeGuard()) { t }
+        val m = model(FakeStore(), FakeGuard(), clock = { t })
         m.setup()
         m.addLink("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP".toByteArray())
         assertTrue("not yet", m.state.value.next.isEmpty())

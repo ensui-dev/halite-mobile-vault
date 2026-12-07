@@ -74,6 +74,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material3.Surface
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -121,6 +123,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import sh.halite.core.CodeInfo
 import kotlin.math.roundToInt
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.material3.TextField
@@ -240,7 +246,7 @@ private fun SetupScreen(busy: Boolean, status: String?, noScreenLock: Boolean, o
                 )
                 // `detail`: bodyMedium in text.muted.
                 Text(
-                    "After your first account, you'll save an encrypted backup. It's the only way back if this phone's fingerprints or face change.",
+                    "After your first account, you'll save an encrypted backup. It's the only way back if you remove this phone's screen lock.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Halite.colors.textMuted,
                     textAlign = TextAlign.Center,
@@ -325,7 +331,8 @@ private fun KeyLostScreen(noScreenLock: Boolean, vm: VaultHost) {
                     modifier = Modifier.semantics { heading() },
                 )
                 Text(
-                    "A fingerprint or face was added to this phone, or its screen lock was removed, so the key that opens your accounts stopped working. Restore them from your backup file.",
+                    // DM29: only removing the screen lock loses the key.
+                    "This phone's screen lock was removed, so the key that opens your accounts was deleted. Set a screen lock, then restore them from your backup file.",
                     textAlign = TextAlign.Center,
                 )
                 Button(onClick = { restoring = true }, modifier = Modifier.fillMaxWidth()) { Text("Restore from backup file") }
@@ -383,6 +390,11 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () ->
     var file by remember { mutableStateOf<ByteArray?>(null) }
     var passphrase by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    // The chosen file as the picker names it: "halite-backup-2026-12-01.halb · 1 December 2026".
+    var chosen by remember { mutableStateOf<String?>(null) }
+    // vault.md §7: from the second wrong passphrase on the same file, the damaged-copy hint.
+    val hint = remember { sh.halite.vault.RestoreHint() }
+    var showHint by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     // From Settings (DM13): what the merge did, shown until Done.
     var merged by remember { mutableStateOf<String?>(null) }
@@ -391,12 +403,15 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () ->
         if (uri != null) {
             file = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             error = if (file == null) "That file couldn't be read." else null
+            chosen = if (file == null) null else chosenFile(context, uri)
+            hint.fileChosen()
+            showHint = false
         }
     }
     BackHandler(onBack = onCancel)
     Scaffold(topBar = {
         TopAppBar(
-            title = { ScreenTitle(if (merging) "Restore from backup file" else "Restore a backup") },
+            title = { ScreenTitle("Restore from backup file") },
             navigationIcon = { IconButton(onClick = onCancel) { Icon(HaliteIcons.ArrowLeft, "Back") } },
         )
     }) { pad ->
@@ -411,36 +426,40 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () ->
                 if (merging) "Choose a backup file, then enter its passphrase. Accounts already on this phone aren't added twice."
                 else "Choose your backup file, then type its passphrase.",
             )
-            SecondaryButton(onClick = { pick.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (file == null) "Choose backup file" else "Backup file chosen")
+            // Step 1: the system picker (suite D33); the chosen file's name and date under it.
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SecondaryButton(onClick = { pick.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (file == null) "Choose backup file" else "Choose another file")
+                }
+                chosen?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = Halite.colors.textMuted, modifier = Modifier.padding(horizontal = 4.dp))
+                }
             }
-            OutlinedTextField(
-                value = passphrase,
-                onValueChange = { passphrase = it },
-                label = { Text("Backup passphrase") },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // Step 2, with show/hide.
+            PassphraseField(value = passphrase, onChange = { passphrase = it }, label = "Passphrase", supporting = null)
             (error ?: state.status)?.let { StatusText(it) }
+            if (showHint) {
+                Text(sh.halite.vault.RestoreHint.SENTENCE, style = MaterialTheme.typography.bodyMedium, color = Halite.colors.textMuted)
+            }
             Button(
                 enabled = file != null && passphrase.isNotEmpty() && !working && !state.busy,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     working = true
                     error = null
+                    showHint = false
                     scope.launch {
                         val read = vm.model.readBackup(file!!, passphrase.toByteArray())
-                        read.onFailure { error = it.message }
-                        read.onSuccess {
+                        // The core's sentences, as written ("That passphrase doesn't open this backup.", …).
+                        read.onFailure { error = it.message; showHint = hint.failed(it) }
+                        read.onSuccess { count ->
                             passphrase = ""
                             if (merging) {
                                 vm.model.mergeRestored()
                                     .onSuccess { merged = it.sentence() }
                                     .onFailure { error = it.message }
                             } else {
-                                vm.model.restore()
+                                vm.model.restore(count)
                             }
                         }
                         working = false
@@ -512,6 +531,16 @@ private fun Unlocked(vm: VaultHost) {
             if (copied == c) copied = null
         }
     }
+    // "Restored 3 accounts." after a restore on first run or key lost (vault.md §7): a plain
+    // confirmation, so a short snackbar on Android (pattern 11).
+    // Shown from the screen's scope: clearing the state must not cancel the snackbar.
+    val snackbar = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    LaunchedEffect(state.restored) {
+        val n = state.restored ?: return@LaunchedEffect
+        snackbarScope.launch { snackbar.showSnackbar(if (n == 1) "Restored 1 account." else "Restored $n accounts.") }
+        vm.model.restoredShown()
+    }
     // One row at a time has its Edit revealed by a swipe (vault.md §3, Android details).
     var swiped by remember { mutableStateOf<Long?>(null) }
     // Delete… from a row's menu or its TalkBack action, waiting for the confirmation.
@@ -578,6 +607,7 @@ private fun Unlocked(vm: VaultHost) {
                 )
             }
         },
+        snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             // One primary action per view: with no accounts, the empty state's button is it (DM15).
             if (state.accountCount > 0) {
@@ -620,6 +650,23 @@ private fun Unlocked(vm: VaultHost) {
                 modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
                 color = if (ending) Halite.colors.warning else MaterialTheme.colorScheme.primary,
             )
+            // vault.md §2 (DM29): once, after an unlock that found the fingerprints or faces changed.
+            if (state.enrolmentChanged) {
+                Surface(color = Halite.colors.warningSubtle, contentColor = Halite.colors.warningSubtleOn) {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(HaliteIcons.Warning, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Text(
+                            "This phone's fingerprints or faces changed. If that wasn't you, change your screen lock.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                        TextButton(
+                            onClick = { vm.model.enrolmentWarningDismissed() },
+                            colors = ButtonDefaults.textButtonColors(contentColor = Halite.colors.warningSubtleOn),
+                        ) { Text("Dismiss") }
+                    }
+                }
+            }
             if (state.backupNeed == BackupNeed.STALE) {
                 ListItem(
                     headlineContent = { Text(sh.halite.vault.backupGap(state.notBackedUp)) },
@@ -801,8 +848,12 @@ private fun AccountRow(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                // A pencil joins the word once the core has PencilSimple (components §10).
-                Text("Edit", color = Halite.colors.actionPrimarySubtleOn, style = MaterialTheme.typography.labelLarge)
+                // Components §10: pencil-simple with the word "Edit" (the icon is decorative).
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(HaliteIcons.PencilSimple, contentDescription = null, tint = Halite.colors.actionPrimarySubtleOn)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Edit", color = Halite.colors.actionPrimarySubtleOn, style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
         ListItem(
@@ -1011,6 +1062,10 @@ private fun SetupKeyScreen(vm: VaultHost, onDone: () -> Unit) {
 @Composable
 private fun ScanScreen(vm: VaultHost, onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
+    // vault.md §4: a QR code that isn't a setup code is ignored; after 5 s on one, the scanner says so.
+    var notASetupCode by remember { mutableStateOf(false) }
+    val notice = remember { sh.halite.vault.ScanNotice() }
+    val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     BackHandler(onBack = onDone)
     Scaffold(topBar = {
         TopAppBar(
@@ -1019,17 +1074,31 @@ private fun ScanScreen(vm: VaultHost, onDone: () -> Unit) {
         )
     }) { pad ->
         Column(Modifier.padding(pad)) {
-            Text("Point the camera at the setup QR code.", modifier = Modifier.padding(16.dp))
+            Text("Point the camera at the QR code", modifier = Modifier.padding(16.dp))
+            if (notASetupCode) {
+                // Nothing failed: text.default, said once (politely) when it appears.
+                Text(
+                    sh.halite.vault.ScanNotice.SENTENCE,
+                    color = Halite.colors.textDefault,
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
             error?.let { StatusText(it, modifier = Modifier.padding(horizontal = 16.dp)) }
             QrScanner(
                 modifier = Modifier.fillMaxSize(),
                 onDenied = { error = "Halite Vault needs the camera to scan. You can allow it in Settings, or paste the setup link instead." },
                 onFrame = { luma, w, h, stride ->
-                    val result = vm.model.addFromFrame(luma, w, h, stride)
-                    result.onFailure { e -> error = e.message }
-                    val found = result.getOrDefault(false)
-                    if (found) android.os.Handler(android.os.Looper.getMainLooper()).post(onDone)
-                    found || result.isFailure
+                    // On the camera's thread: the result goes to the screen on the main one.
+                    val result = vm.model.scanFrame(luma, w, h, stride)
+                    val scan = result.getOrNull()
+                    val show = scan?.let { notice.frame(it, android.os.SystemClock.elapsedRealtime()) } ?: false
+                    main.post {
+                        result.onFailure { e -> error = e.message }
+                        notASetupCode = show
+                        if (scan is sh.halite.vault.Scan.Added) onDone()
+                    }
+                    scan is sh.halite.vault.Scan.Added || result.isFailure
                 },
             )
         }
@@ -1039,34 +1108,149 @@ private fun ScanScreen(vm: VaultHost, onDone: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditScreen(vm: VaultHost, account: AccountInfo, onDone: () -> Unit) {
+    val state by vm.model.state.collectAsState()
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val hideCodes = LocalAppPrefs.current.hideCodes
     var issuer by remember { mutableStateOf(account.issuer) }
     var name by remember { mutableStateOf(account.account) }
-    var error by remember { mutableStateOf<String?>(null) }
+    // DM26: optional; shown in its Unicode form, stored by the core in ASCII.
+    var website by remember { mutableStateOf(account.websiteDisplay) }
+    var websiteError by remember { mutableStateOf<String?>(null) }
+    // The core's sentence for the names ("The account name can't be empty."), under Account.
+    var nameError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
-    Scaffold(topBar = {
-        TopAppBar(
-            title = { ScreenTitle("Edit account") },
-            navigationIcon = { IconButton(onClick = onDone) { Icon(HaliteIcons.ArrowLeft, "Cancel") } },
-        )
-    }) { pad ->
-        Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var confirmLeave by remember { mutableStateOf(false) }
+    var copiedAt by remember { mutableStateOf(0) }
+    if (copiedAt > 0) {
+        LaunchedEffect(copiedAt) {
+            delay(COPIED_MS)
+            copiedAt = 0
+        }
+    }
+    // With Hide codes on, Show as on the rows (vault.md §5): 10 s, restarted by each Show, and
+    // hidden again on leaving the screen (it isn't kept) or the app.
+    var shownAt by remember { mutableStateOf(0) }
+    if (shownAt > 0) {
+        LaunchedEffect(shownAt) {
+            delay(SHOW_CODE_MS)
+            shownAt = 0
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { shownAt = 0 }
+    LaunchedEffect(Unit) {
+        while (true) {
+            vm.model.tick()
+            delay(1000)
+        }
+    }
+    val code = state.codes[account.id.toLong()]
+    // Pattern 12: leaving with changes asks first.
+    // Read when Back comes, not from the last composition.
+    val changed = { issuer != account.issuer || name != account.account || website.trim() != account.websiteDisplay }
+    val leave = { if (changed()) confirmLeave = true else onDone() }
+    BackHandler(onBack = leave)
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { ScreenTitle("Edit account") },
+                navigationIcon = { IconButton(onClick = leave) { Icon(HaliteIcons.ArrowLeft, "Back") } },
+            )
+        },
+        // Android: Save at the bottom (vault.md §5), the screen's one primary action.
+        bottomBar = {
+            Button(
+                onClick = {
+                    // The website first: if the core refuses it, nothing is saved yet.
+                    if (website.trim() != account.websiteDisplay) {
+                        websiteError = vm.model.setWebsite(account.id.toLong(), website)
+                        if (websiteError != null) return@Button
+                    }
+                    nameError = vm.model.edit(account.id.toLong(), issuer.trim(), name.trim())
+                    if (nameError == null) onDone()
+                },
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(16.dp),
+            ) { Text("Save") }
+        },
+    ) { pad ->
+        Column(
+            Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // The code, large (code.display), with [Copy code]; with Hide codes on, hidden until
+            // Show, and Copy code copies without showing it.
+            val hidden = hideCodes && shownAt == 0
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (hidden) "••• •••" else code?.display ?: "",
+                    style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f).semantics {
+                        contentDescription = if (hidden) "Code hidden" else "Code ${spelled(code?.digits ?: "")}"
+                    },
+                )
+                if (hideCodes) {
+                    // A full 48 dp target: the big code and Copy code leave it little room.
+                    IconButton(onClick = { shownAt = if (hidden) shownAt + 1 else 0 }, modifier = Modifier.size(48.dp)) {
+                        Icon(
+                            if (hidden) HaliteIcons.Eye else HaliteIcons.EyeSlash,
+                            contentDescription = if (hidden) "Show code for ${account.title}" else "Hide code for ${account.title}",
+                        )
+                    }
+                }
+                TextButton(onClick = {
+                    if (code != null) {
+                        copySensitive(context, code.digits)
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) // haptic.selection (D18)
+                        copiedAt += 1
+                    }
+                }) {
+                    // Pattern 11: confirmed in place for 2 s.
+                    Text(
+                        if (copiedAt > 0) "Copied" else "Copy code",
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+            }
             OutlinedTextField(issuer, { issuer = it }, label = { Text("Service") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(name, { name = it }, label = { Text("Account") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            error?.let { StatusText(it) }
-            Button(onClick = {
-                error = vm.model.edit(account.id.toLong(), issuer.trim(), name.trim())
-                if (error == null) onDone()
-            }, modifier = Modifier.fillMaxWidth()) { Text("Save") }
-            SecondaryButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete account") }
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it; nameError = null },
+                label = { Text("Account") },
+                supportingText = nameError?.let { { Text(it) } },
+                isError = nameError != null,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            // vault.md §5: after Account; the core's sentence under the field when it can't be one.
+            OutlinedTextField(
+                value = website,
+                onValueChange = { website = it; websiteError = null },
+                label = { Text("Website") },
+                supportingText = { Text(websiteError ?: "Where you use these codes, for example github.com.") },
+                isError = websiteError != null,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            SecondaryButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete ${account.title}…") }
         }
     }
     if (confirmDelete) {
+        DeleteAccountDialog(account, onDismiss = { confirmDelete = false }) {
+            confirmDelete = false
+            nameError = vm.model.remove(account.id.toLong())
+            if (nameError == null) onDone()
+        }
+    }
+    if (confirmLeave) {
         AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { ScreenTitle("Delete ${account.title}?") },
-            text = { Text("Make sure you can still sign in to it another way: its codes are gone for good.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; error = vm.model.remove(account.id.toLong()); if (error == null) onDone() }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            onDismissRequest = { confirmLeave = false },
+            title = { ScreenTitle("Leave without saving?") },
+            text = { Text("Your changes to ${account.title} are lost.") },
+            confirmButton = { TextButton(onClick = { confirmLeave = false; onDone() }) { Text("Leave") } },
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Keep editing") } },
         )
     }
 }
@@ -1153,6 +1337,10 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
                     Text(done.title, style = MaterialTheme.typography.titleMedium)
                     Text(done.detail)
                 }
+                // vault.md §6 (DM29): once saved, why the file matters.
+                if (done is sh.halite.vault.BackupOutcome.Saved) {
+                    WarningNote("Removing this phone's screen lock deletes the key to your accounts. This file and its passphrase are then the only way back.")
+                }
                 Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Done") }
             }
         }
@@ -1174,7 +1362,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
             // vault.md section 6, step 1: the explanation, and the first time why it's needed now.
             Text("Saves an encrypted copy of your accounts. Keep it somewhere other than this phone.")
             if (required) {
-                Text("This is needed once, now: if fingerprints or a face are added to this phone, or its screen lock is removed, your accounts can only come back from a backup.")
+                Text("This is needed once, now: if this phone's screen lock is removed, your accounts can only come back from a backup.")
             }
             // Step 2: a live count while it's short; a mismatch said as soon as the second is complete.
             PassphraseField(
@@ -1268,12 +1456,45 @@ private fun ReminderOffer(onTurnOn: () -> Unit, onNotNow: () -> Unit) {
     )
 }
 
+/**
+ * A chosen backup file as the Restore screen names it: "halite-backup-2026-12-01.halb · 1 December
+ * 2026", from what the picker says; the name alone when it gives no date.
+ */
+private fun chosenFile(context: android.content.Context, uri: android.net.Uri): String? = runCatching {
+    val cols = arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+    context.contentResolver.query(uri, cols, null, null, null)?.use { c ->
+        if (!c.moveToFirst()) return@use null
+        val name = c.getString(0) ?: return@use null
+        val i = c.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+        val modified = if (i >= 0 && !c.isNull(i)) c.getLong(i) else 0L
+        if (modified <= 0) name
+        else "$name · ${longDate(modified)}"
+    }
+}.getOrNull()
+
 /** The name the person gave the file in the system picker, if it says. */
 private fun displayName(context: android.content.Context, uri: android.net.Uri): String? = runCatching {
     context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
         if (c.moveToFirst()) c.getString(0) else null
     }
 }.getOrNull()
+
+/** A persistent warning in pattern 17's style: the `warning` glyph, then the sentence (DM29). */
+@Composable
+private fun WarningNote(text: String, modifier: Modifier = Modifier) {
+    Row(modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(HaliteIcons.Warning, contentDescription = null, tint = Halite.colors.warning, modifier = Modifier.size(20.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** A date as Settings and Restore say it: "3 November 2026" (the phone's language and format). */
+private fun longDate(ms: Long): String =
+    java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG)
+        // In the app's language (English for now) with the phone's region, so a phone set to
+        // Japanese doesn't put "2026年12月7日" inside an English sentence.
+        .withLocale(java.util.Locale.Builder().setLanguage("en").setRegion(java.util.Locale.getDefault().country).build())
+        .format(java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate())
 
 /** How long Show code shows a hidden code (vault.md §3). */
 private const val SHOW_CODE_MS = 10_000L
@@ -1332,17 +1553,31 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
                 trailingContent = { Switch(checked = prefs.hideCodes, onCheckedChange = null) },
                 modifier = Modifier.toggleable(value = prefs.hideCodes, role = Role.Switch) { prefs.changeHideCodes(it) },
             )
+            // vault.md §8: the whole row backs up; when, and what isn't in it yet.
+            val last = vm.model.lastBackupAt
             ListItem(
-                headlineContent = { Text("Backup") },
+                headlineContent = { Text("Back up now") },
                 supportingContent = {
-                    Text(if (state.backupNeed == BackupNeed.STALE) sh.halite.vault.backupGap(state.notBackedUp) else "An encrypted copy of your accounts, protected by a passphrase.")
+                    if (last == null) {
+                        Text("No backup yet")
+                    } else {
+                        Column {
+                            Text("Last backup: ${longDate(last)}")
+                            if (state.backupNeed == BackupNeed.STALE) Text(sh.halite.vault.backupGap(state.notBackedUp))
+                        }
+                    }
                 },
-                trailingContent = { TextButton(onClick = onBackup) { Text("Back up now") } },
+                modifier = Modifier.clickable(role = Role.Button, onClick = onBackup),
             )
             ListItem(
                 headlineContent = { Text("Restore from backup file") },
                 supportingContent = { Text("Adds the accounts from a backup file.") },
                 modifier = Modifier.clickable(role = Role.Button, onClick = onRestore),
+            )
+            // vault.md §8 (DM29): always there, under the backup rows.
+            WarningNote(
+                "Removing this phone's screen lock deletes the key to your accounts. Before you remove it, check that your backup file is up to date and that you know its passphrase.",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
             var reminders by remember { mutableStateOf(vm.model.remindersEnabled) }
             val context = LocalContext.current
@@ -1379,8 +1614,19 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
             ListItem(
                 headlineContent = { Text("Auto-lock") },
                 supportingContent = { Text("Locks after 1 minute away.") },
+                // One stop for screen readers, like the rows that are actions.
+                modifier = Modifier.semantics(mergeDescendants = true) {},
             )
-            ListItem(headlineContent = { Text("Halite Vault ${sh.halite.vault.BuildConfig.VERSION_NAME}") })
+            // About: the version, then the licences.
+            Text(
+                "About",
+                style = MaterialTheme.typography.titleSmall, // title.group
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
+            )
+            ListItem(
+                headlineContent = { Text("Halite Vault ${sh.halite.vault.BuildConfig.VERSION_NAME}") },
+                modifier = Modifier.semantics(mergeDescendants = true) {},
+            )
             ListItem(
                 headlineContent = { Text("Licences") },
                 supportingContent = { Text("The open-source software in Halite Vault.") },
