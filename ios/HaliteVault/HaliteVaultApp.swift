@@ -91,14 +91,30 @@ struct RootView: View {
     }
 }
 
-/// What shows over Halite Vault while it isn't the active app: the mark, no content.
+/// Halite Vault's mark (the app icon's art, light or dark with the appearance) on its rounded tile:
+/// at the top of every pattern-17 state and alone on the privacy cover. Decorative: the title next
+/// to it names the app.
+struct AppMark: View {
+    let size: CGFloat
+
+    var body: some View {
+        Image("AppMark")
+            .resizable()
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size / 4, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// What shows over Halite Vault while it isn't the active app: the mark (components.md, 64 pt), no
+/// content.
 struct PrivacyCover: View {
     @Environment(\.haliteColors) private var colors
 
     var body: some View {
         ZStack {
             colors.surfacePage
-            HaliteIconView(.lock, size: 48).foregroundStyle(colors.accent)
+            AppMark(size: 64)
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
@@ -116,8 +132,8 @@ struct WelcomeView: View {
     @State private var restoring = false
 
     var body: some View {
-        CenteredMessage(icon: .lock, title: "Your codes, on this phone",
-                        text: "Halite Vault keeps your two-factor codes in an encrypted vault on this phone. Opening it needs Face ID, Touch ID or your passcode.",
+        CenteredMessage(title: "Your codes, on this iPhone",
+                        text: "Halite Vault keeps your two-factor codes in an encrypted vault on this iPhone. Opening it needs Face ID, Touch ID or your passcode.",
                         detail: "After your first account, you'll save an encrypted backup. It's the only way back if you remove this iPhone's passcode.",
                         status: model.status) {
             // After a key setup failure, the same action as [Try again] (§1).
@@ -140,7 +156,7 @@ struct PasscodeNeededView: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        CenteredMessage(icon: .lock, title: "Set a passcode to use Halite Vault",
+        CenteredMessage(title: "Set a passcode to use Halite Vault",
                         text: "Halite Vault keeps your codes behind your iPhone's passcode.",
                         detail: nil, status: nil) {
             Button {
@@ -157,7 +173,7 @@ struct LockedView: View {
 
     var body: some View {
         // Pattern 17: the iOS sentence for this iPhone, and after auto-lock the line under it.
-        CenteredMessage(icon: .lock, title: "Halite Vault is locked",
+        CenteredMessage(title: "Halite Vault is locked",
                         text: Biometry.current.unlockSentence,
                         detail: model.lockedAfterAway ? "Locked after 1 minute away." : nil,
                         status: model.status) {
@@ -179,7 +195,7 @@ struct KeyLostView: View {
     @State private var restoring = false
 
     var body: some View {
-        CenteredMessage(icon: .lock, title: "Halite Vault can't open your accounts",
+        CenteredMessage(title: "Halite Vault can't open your accounts",
                         text: "This iPhone's passcode was removed, so the key that opens your accounts was deleted. Set a passcode, then restore them from your backup file.",
                         detail: nil, status: nil) {
             Button { if model.passcodeReady() { restoring = true } } label: { Text("Restore from backup file").frame(maxWidth: .infinity) }
@@ -194,18 +210,19 @@ struct KeyLostView: View {
 
 /// An icon, a title, a sentence, a status line and the screen's buttons, centred.
 struct CenteredMessage<Buttons: View>: View {
-    let icon: HaliteIcon
     let title: String
     let text: String?
     let detail: String?
     let status: String?
     @ViewBuilder let buttons: () -> Buttons
     @Environment(\.haliteColors) private var colors
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(spacing: 16) {
             Spacer()
-            HaliteIconView(icon, size: 32).foregroundStyle(colors.accent)
+            // Pattern 17: 64 pt, shrinking first to 48 pt at accessibility text sizes.
+            AppMark(size: dynamicTypeSize.isAccessibilitySize ? 48 : 64)
             Text(title).font(HaliteType.titlePage).accessibilityAddTraits(.isHeader)
             if let text {
                 Text(text).font(HaliteType.body).multilineTextAlignment(.center).foregroundStyle(colors.textMuted)

@@ -289,7 +289,7 @@ final class VaultFlowUITests: XCTestCase {
         // From Settings, the same backup merges: nothing is added twice (DM13).
         openSettings(app)
         app.buttons["Restore from backup file"].tap()
-        XCTAssertTrue(app.staticTexts["Choose a backup file, then enter its passphrase. Accounts already on this phone aren't added twice."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Choose a backup file, then enter its passphrase. Accounts already on this iPhone aren't added twice."].waitForExistence(timeout: 5))
         pickBackup(app)
         let mergePass = app.secureTextFields["Passphrase"]
         mergePass.tap()
@@ -346,7 +346,7 @@ final class VaultFlowUITests: XCTestCase {
         checkPass.typeText("correct horse")
         app.buttons["Check"].tap()
         XCTAssertTrue(app.staticTexts["This backup opens with that passphrase."].waitForExistence(timeout: 30))
-        XCTAssertTrue(app.staticTexts["1 account on this phone isn't in it."].exists)
+        XCTAssertTrue(app.staticTexts["1 account on this iPhone isn't in it."].exists)
         snapshot("9b-checked")
         app.buttons["check-back-up-now"].tap()
         XCTAssertTrue(app.navigationBars["Back up your accounts"].waitForExistence(timeout: 5), "[Back up now] opens Back up")
