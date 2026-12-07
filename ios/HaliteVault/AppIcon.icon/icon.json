@@ -6,8 +6,8 @@
       "layers" : [
         {
           "name" : "vault-foreground",
-          "image-name" : "vault-foreground.svg",
           "image-name-specializations" : [
+            { "value" : "vault-foreground.svg" },
             { "appearance" : "dark", "value" : "vault-foreground-dark.svg" }
           ],
           "position" : { "scale" : 9.48148, "translation-in-points" : [ 0, 0 ] }
@@ -21,8 +21,8 @@
       "layers" : [
         {
           "name" : "vault-background",
-          "image-name" : "vault-background.svg",
           "image-name-specializations" : [
+            { "value" : "vault-background.svg" },
             { "appearance" : "dark", "value" : "vault-background-dark.svg" }
           ],
           "glass" : false,

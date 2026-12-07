@@ -48,6 +48,31 @@ if [ "${1:-}" = "--on-mac" ]; then
 
   scripts/fetch-core.sh
 
+  # The app icon must have a real dark variant: Icon Composer's own renderer draws the Default and
+  # Dark renditions, and their average colours must differ clearly. (A dark specialization that
+  # doesn't apply leaves the same art, with only the system's dark edge lighting: under 5 of 255.)
+  ICTOOL="$(xcode-select -p)/../Applications/Icon Composer.app/Contents/Executables/ictool"
+  ICONS=$(mktemp -d)
+  for r in Default Dark; do
+    "$ICTOOL" HaliteVault/AppIcon.icon --export-image --output-file "$ICONS/$r.png" --platform iOS \
+      --rendition "$r" --width 64 --height 64 --scale 1 >/dev/null
+    sips -s format bmp -z 1 1 "$ICONS/$r.png" --out "$ICONS/$r.bmp" >/dev/null
+  done
+  if ! python3 - "$ICONS/Default.bmp" "$ICONS/Dark.bmp" <<'PY'
+import struct, sys
+def average(path):  # the one pixel of a 1 x 1 BMP, as (blue, green, red)
+    data = open(path, "rb").read()
+    return data[struct.unpack_from("<I", data, 10)[0]:][:3]
+light, dark = (average(p) for p in sys.argv[1:3])
+sys.exit(0 if max(abs(a - b) for a, b in zip(light, dark)) >= 20 else 1)
+PY
+  then
+    rm -rf "$ICONS"
+    echo "testflight: the app icon's dark rendition looks the same as the light one (AppIcon.icon)" >&2
+    exit 7
+  fi
+  rm -rf "$ICONS"
+
   KC=~/Library/Keychains/halite-signing.keychain-db
   trap 'security lock-keychain "$KC"' EXIT
   # The password on stdin, never in argv (where ps would show it). `security` reads a terminal
