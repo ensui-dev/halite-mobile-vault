@@ -260,10 +260,24 @@ final class VaultFlowUITests: XCTestCase {
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
 
+        // The row's menu: Delete… (last) and §5's confirmation.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.staticTexts["Bank"].press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Delete…"].waitForExistence(timeout: 3))
+        snapshot("9c-row-menu")
+        app.buttons["Delete…"].tap()
+        let confirm = app.alerts["Delete Bank (me@example.net)?"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
+        XCTAssertTrue(confirm.staticTexts["You'll need the service's setup link or QR code again to add it back."].exists)
+        confirm.buttons["Delete Bank"].tap()
+        XCTAssertTrue(app.staticTexts["Bank"].waitForNonExistence(timeout: 5), "deleted")
+        XCTAssertTrue(app.staticTexts["GitHub"].exists)
+        openSettings(app)
+
         // Delete all accounts and start over (DM14): typing "delete" turns the button on.
         // The last row, below the passcode note: scrolled to, as a person would.
         reach(app.buttons["Delete all accounts and start over…"], in: app).tap()
-        XCTAssertTrue(app.alerts["Delete all 2 accounts from this iPhone?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts["Delete your account from this iPhone?"].waitForExistence(timeout: 5))
         let delete = app.alerts.buttons["Delete all accounts"]
         XCTAssertFalse(delete.isEnabled)
         app.alerts.textFields.firstMatch.typeText("delete")

@@ -88,13 +88,8 @@ struct AccountView: View {
             Button("Discard changes", role: .destructive) { dismiss() }
             Button("Keep editing", role: .cancel) {}
         }
-        .alert("Delete \(account.title)\(account.issuer.isEmpty ? "" : " (\(account.account))")?", isPresented: $confirmingDelete) {
-            Button("Delete \(account.title)", role: .destructive) {
-                if let e = model.remove(id: account.id) { error = e } else { dismiss() }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("You'll need the service's setup link or QR code again to add it back.")
+        .deleteAccountAlert(account, isPresented: $confirmingDelete, model: model) { e in
+            if let e { error = e } else { dismiss() }
         }
     }
 
@@ -103,6 +98,21 @@ struct AccountView: View {
             error = e
         } else {
             dismiss()
+        }
+    }
+}
+
+extension View {
+    /// §5's confirmation, shared by the account screen and the row's menu: "Delete GitHub
+    /// (you@example.net)?" [Delete GitHub] (danger) [Cancel]. `done` gets the error to show, or nil.
+    func deleteAccountAlert(_ account: AccountInfo?, isPresented: Binding<Bool>, model: AppModel,
+                            done: @escaping (String?) -> Void = { _ in }) -> some View {
+        let title = account.map { a in "Delete \(a.title)\(a.issuer.isEmpty ? "" : " (\(a.account))")?" } ?? ""
+        return alert(title, isPresented: isPresented, presenting: account) { a in
+            Button("Delete \(a.title)", role: .destructive) { done(model.remove(id: a.id)) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("You'll need the service's setup link or QR code again to add it back.")
         }
     }
 }

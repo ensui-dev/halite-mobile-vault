@@ -108,6 +108,9 @@ struct AccountsList: View {
     /// Settings → Hide codes: codes show only when asked, one at a time for 10 s.
     @AppStorage("hide-codes") private var hideCodes = false
     @State private var reveal = Reveal()
+    /// Delete… from a row's menu: §5's confirmation.
+    @State private var deleting: AccountInfo?
+    @State private var deleteError: String?
     @Environment(\.haliteColors) private var colors
     /// The screen is recorded or mirrored: no code shows, and none can be shown (pattern 10).
     @Environment(\.isSceneCaptured) private var captured
@@ -137,6 +140,13 @@ struct AccountsList: View {
         }
         .listStyle(.plain)
         .overlay { emptyState }
+        .deleteAccountAlert(deleting, isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), model: model) { e in
+            deleteError = e
+        }
+        // The core's sentence, as it is.
+        .alert(deleteError ?? "", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
         .sensoryFeedback(.selection, trigger: copied)
     }
 
@@ -219,6 +229,7 @@ struct AccountsList: View {
                     Button("Show code", systemImage: "eye") { reveal.show(account.id, at: Date()) }
                 }
                 Button("Edit", systemImage: "pencil") { editing = account }
+                Button("Delete…", systemImage: "trash", role: .destructive) { deleting = account }
             }
             .swipeActions(edge: .trailing) {
                 Button { editing = account } label: {
@@ -233,6 +244,7 @@ struct AccountsList: View {
                 }
             }
             .accessibilityAction(named: "Edit") { editing = account }
+            .accessibilityAction(named: "Delete…") { deleting = account }
             .listRowBackground(model.highlighted.contains(account.id) ? colors.accentSubtle : Color.clear)
             .animation(.easeOut(duration: 2), value: model.highlighted)
             .task(id: model.highlighted) {
