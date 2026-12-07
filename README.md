@@ -9,10 +9,17 @@ from the shared Rust core (`dev.ensui.halite:halite-core-android`, from halite-m
 
 ```sh
 ./gradlew :app:testDebugUnitTest   # the app's logic, with fakes
-./gradlew :app:assembleDebug        # a debug APK
+./gradlew :app:lintDebug            # Android lint
+./gradlew :app:assembleRelease      # the minified release APK (R8): what ships
+./gradlew :app:connectedDebugAndroidTest   # the UI tests, on a connected phone
 ```
 
-The core comes from GitHub Packages (`HALITE_PACKAGES_USER` / `HALITE_PACKAGES_TOKEN`, a
-read-only token), or from `~/.m2` when built locally
-(`publishReleasePublicationToMavenLocal -PcoreVersion=0.1.0-dev` in halite-mobile-core).
+CI (`.github/workflows/ci.yml`) runs the unit tests, lint, and the debug and release builds
+on every pull request.
+
+The core (its AARs and the Gradle plugin `dev.ensui.halite.licences`) comes from GitHub
+Packages (`HALITE_PACKAGES_USER` / `HALITE_PACKAGES_TOKEN`, a read-only token), or from `~/.m2`
+when built locally: in halite-mobile-core, `scripts/build-android.sh --release`, then
+`publishReleasePublicationToMavenLocal` for the two AARs and `:halite-licences-gradle:publishToMavenLocal`,
+and build this app with `-PcoreVersion=0.0.0-dev`.
 Needs the Android SDK (`ANDROID_HOME`) and a JDK.
