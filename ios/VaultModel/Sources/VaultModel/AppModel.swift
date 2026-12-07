@@ -234,12 +234,13 @@ public final class AppModel {
         }
     }
 
-    /// A camera frame from the scanner: true once a setup code was found and added.
-    public func addFromFrame(luma: Data, width: Int, height: Int, rowStride: Int) throws -> Bool {
-        guard let v = vault, let id = try v.addFromFrame(luma: luma, width: width, height: height, rowStride: rowStride) else { return false }
+    /// The scanner's frame reader, while the vault is open.
+    public func frameScanner() -> FrameScanner? { vault.map(FrameScanner.init) }
+
+    /// The scanner added an account: Accounts shows it highlighted.
+    public func scanned(_ id: UInt64) {
         refresh()
         highlighted = [id]
-        return true
     }
 
     public func edit(id: UInt64, issuer: String, account: String) -> String? {
