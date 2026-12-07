@@ -108,6 +108,10 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import sh.halite.vault.VaultHost
 import sh.halite.ui.Halite
 import sh.halite.ui.HaliteApp
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.graphics.Color
 import sh.halite.ui.HaliteTheme
 import sh.halite.vault.Phase
 import sh.halite.vault.copySensitive
@@ -493,6 +497,9 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () ->
 private fun Unlocked(vm: VaultHost) {
     val state by vm.model.state.collectAsState()
     var route by rememberSaveable { mutableStateOf(Route.CODES) }
+    // Where Scan and the setup-key form go back to (pattern 12): Add account when opened from
+    // it, Accounts when opened from the empty state or a shortcut. Adding always ends on Accounts.
+    var from by rememberSaveable { mutableStateOf(Route.CODES) }
     // The open licence row, by name (rows are unique by name within the notices).
     var licence by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<AccountInfo?>(null) }
@@ -508,7 +515,10 @@ private fun Unlocked(vm: VaultHost) {
     LaunchedEffect(next) {
         when (next ?: return@LaunchedEffect) {
             sh.halite.vault.OpenNext.BACKUP -> route = Route.BACKUP
-            sh.halite.vault.OpenNext.SCAN -> route = Route.SCAN
+            sh.halite.vault.OpenNext.SCAN -> {
+                from = Route.CODES
+                route = Route.SCAN
+            }
             sh.halite.vault.OpenNext.SEARCH -> {
                 route = Route.CODES
                 searching = true
@@ -519,12 +529,19 @@ private fun Unlocked(vm: VaultHost) {
 
     // The first account: a backup is required now (D30), no way around it.
     if (state.backupNeed == BackupNeed.FIRST && route != Route.BACKUP) route = Route.BACKUP
-    BackHandler(enabled = route != Route.CODES && state.backupNeed != BackupNeed.FIRST) { route = Route.CODES }
+    BackHandler(enabled = route != Route.CODES && state.backupNeed != BackupNeed.FIRST) {
+        route = if (route == Route.SCAN || route == Route.KEY) from else Route.CODES
+    }
 
     when (route) {
-        Route.ADD -> return AddScreen(vm, onScan = { route = Route.SCAN }, onKey = { route = Route.KEY }, onDone = { route = Route.CODES })
-        Route.KEY -> return SetupKeyScreen(vm, onDone = { route = Route.CODES })
-        Route.SCAN -> return ScanScreen(vm, onDone = { route = Route.CODES })
+        Route.ADD -> return AddScreen(
+            vm,
+            onScan = { from = Route.ADD; route = Route.SCAN },
+            onKey = { from = Route.ADD; route = Route.KEY },
+            onDone = { route = Route.CODES },
+        )
+        Route.KEY -> return SetupKeyScreen(vm, onBack = { route = from }, onDone = { route = Route.CODES })
+        Route.SCAN -> return ScanScreen(vm, onBack = { route = from }, onDone = { route = Route.CODES })
         Route.EDIT -> return EditScreen(vm, editing!!, onDone = { route = Route.CODES })
         Route.BACKUP -> return BackupScreen(vm, required = state.backupNeed == BackupNeed.FIRST, onDone = { route = Route.CODES })
         Route.SETTINGS -> return SettingsScreen(
@@ -709,8 +726,8 @@ private fun Unlocked(vm: VaultHost) {
                 Centred {
                     Text("No accounts yet", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
                     Text("When a service offers two-factor sign-in, scan its QR code here.", textAlign = TextAlign.Center)
-                    if (hasCamera) Button(onClick = { route = Route.SCAN }) { Text("Scan a QR code") }
-                    TextButton(onClick = { route = Route.KEY }) { Text("Enter a setup key instead") }
+                    if (hasCamera) Button(onClick = { from = Route.CODES; route = Route.SCAN }) { Text("Scan a QR code") }
+                    TextButton(onClick = { from = Route.CODES; route = Route.KEY }) { Text("Enter a setup key instead") }
                 }
                 return@Column
             }
@@ -992,12 +1009,26 @@ private fun DeleteAccountDialog(account: AccountInfo, onDismiss: () -> Unit, onC
     )
 }
 
+/**
+ * Add account (vault.md §4, Android layout): three stacked ways, most common first. [Paste a
+ * setup link] reads the clipboard once and shows the field: filled with what was there, or
+ * empty and focused.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddScreen(vm: VaultHost, onScan: () -> Unit, onKey: () -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
     var link by remember { mutableStateOf("") }
+    var pasting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val field = remember { FocusRequester() }
+    var focusField by remember { mutableStateOf(false) }
+    LaunchedEffect(pasting, focusField) {
+        if (pasting && focusField) {
+            field.requestFocus()
+            focusField = false
+        }
+    }
     val hasCamera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
     Scaffold(topBar = {
         TopAppBar(
@@ -1007,28 +1038,49 @@ private fun AddScreen(vm: VaultHost, onScan: () -> Unit, onKey: () -> Unit, onDo
     }) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (hasCamera) Button(onClick = onScan, modifier = Modifier.fillMaxWidth()) { Text("Scan a QR code") }
-            Text("Or paste the setup link (it starts with otpauth://) that the service shows next to its QR code.")
-            OutlinedTextField(
-                value = link,
-                onValueChange = { link = it; error = null },
-                label = { Text("Setup link") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            SecondaryButton(onClick = { pasteText(context)?.let { link = it.trim() } }, modifier = Modifier.fillMaxWidth()) { Text("Paste") }
-            error?.let { StatusText(it) }
-            Button(
-                enabled = link.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
+            SecondaryButton(
                 onClick = {
-                    error = vm.model.addLink(link.trim().toByteArray())
-                    if (error == null) {
-                        link = ""
-                        onDone()
-                    }
+                    val pasted = pasteText(context)?.trim().orEmpty()
+                    link = pasted
+                    error = null
+                    pasting = true
+                    focusField = pasted.isEmpty()
                 },
-            ) { Text("Add account") }
-            TextButton(onClick = onKey, modifier = Modifier.fillMaxWidth()) { Text("Enter a setup key instead") }
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Paste a setup link") }
+            if (pasting) {
+                OutlinedTextField(
+                    value = link,
+                    onValueChange = { link = it; error = null },
+                    label = { Text("Setup link") },
+                    placeholder = { Text("otpauth://…", style = setupKeyStyle()) },
+                    textStyle = setupKeyStyle(),
+                    isError = error != null,
+                    // The hint, which an error replaces while shown (pattern 4).
+                    supportingText = {
+                        val message = error
+                        if (message != null) {
+                            Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        } else {
+                            Text("Or paste the setup link (it starts with otpauth://) that the service shows next to its QR code.")
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().focusRequester(field),
+                )
+                Button(
+                    enabled = link.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        error = vm.model.addLink(link.trim().toByteArray())
+                        if (error == null) {
+                            link = ""
+                            onDone()
+                        }
+                    },
+                ) { Text("Add account") }
+            }
+            SecondaryButton(onClick = onKey, modifier = Modifier.fillMaxWidth()) { Text("Enter a setup key") }
         }
     }
 }
@@ -1036,18 +1088,18 @@ private fun AddScreen(vm: VaultHost, onScan: () -> Unit, onKey: () -> Unit, onDo
 /** Adding an account from a setup key typed by hand. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SetupKeyScreen(vm: VaultHost, onDone: () -> Unit) {
+private fun SetupKeyScreen(vm: VaultHost, onBack: () -> Unit, onDone: () -> Unit) {
     var service by remember { mutableStateOf("") }
     var account by remember { mutableStateOf("") }
     var key by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var options by remember { mutableStateOf(SetupKey.Options()) }
     var moreOpen by rememberSaveable { mutableStateOf(false) }
-    BackHandler(onBack = onDone)
+    BackHandler(onBack = onBack)
     Scaffold(topBar = {
         TopAppBar(
             title = { ScreenTitle("Enter a setup key") },
-            navigationIcon = { IconButton(onClick = onDone) { Icon(HaliteIcons.ArrowLeft, "Back") } },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(HaliteIcons.ArrowLeft, "Back") } },
         )
     }) { pad ->
         Column(
@@ -1098,9 +1150,100 @@ private fun SetupKeyScreen(vm: VaultHost, onDone: () -> Unit) {
     }
 }
 
+/** Whether the scanner may use the camera: asking now, refused but askable again, or refused for good. */
+private enum class CameraAccess { GRANTED, ASKING, CAN_ASK, BLOCKED }
+
+/**
+ * Scan a QR code (vault.md §4). Asks for the camera when opened; refused, a full-screen state
+ * in its place with one way on: [Allow camera] while the system can still ask, [Open settings]
+ * once it can't. Back returns to where it was opened from.
+ */
+@Composable
+private fun ScanScreen(vm: VaultHost, onBack: () -> Unit, onDone: () -> Unit) {
+    val context = LocalContext.current
+    fun granted() = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
+        PackageManager.PERMISSION_GRANTED
+    var access by remember { mutableStateOf(if (granted()) CameraAccess.GRANTED else CameraAccess.ASKING) }
+    val ask = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+        val activity = context.findActivity()
+        access = when {
+            ok -> CameraAccess.GRANTED
+            activity != null && androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(activity, android.Manifest.permission.CAMERA) ->
+                CameraAccess.CAN_ASK
+            else -> CameraAccess.BLOCKED
+        }
+    }
+    LaunchedEffect(Unit) { if (access == CameraAccess.ASKING) ask.launch(android.Manifest.permission.CAMERA) }
+    // Back from the system settings with the camera allowed: the scanner, with no extra step.
+    LifecycleResumeEffect(Unit) {
+        if ((access == CameraAccess.CAN_ASK || access == CameraAccess.BLOCKED) && granted()) access = CameraAccess.GRANTED
+        onPauseOrDispose {}
+    }
+    BackHandler(onBack = onBack)
+    when (access) {
+        CameraAccess.GRANTED, CameraAccess.ASKING -> CameraScanner(vm, camera = access == CameraAccess.GRANTED, onBack = onBack, onDone = onDone)
+        CameraAccess.CAN_ASK, CameraAccess.BLOCKED -> NoCameraScreen(
+            canAsk = access == CameraAccess.CAN_ASK,
+            onAllow = { ask.launch(android.Manifest.permission.CAMERA) },
+            onBack = onBack,
+        )
+    }
+}
+
+/** The activity a context belongs to, through any wrappers. */
+private fun android.content.Context.findActivity(): android.app.Activity? {
+    var c: android.content.Context? = this
+    while (c is android.content.ContextWrapper) {
+        if (c is android.app.Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
+
+/** No camera permission (vault.md §4): pattern 17's layout, in the app's own theme. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ScanScreen(vm: VaultHost, onDone: () -> Unit) {
+private fun NoCameraScreen(canAsk: Boolean, onAllow: () -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { ScreenTitle("Scan a QR code") },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(HaliteIcons.ArrowLeft, "Back") } },
+        )
+    }) { pad ->
+        Column(Modifier.padding(pad)) {
+            Centred {
+                Text(
+                    "Halite Vault needs the camera to scan QR codes. You can also paste the setup link or enter the setup key.",
+                    color = Halite.colors.textDefault,
+                    textAlign = TextAlign.Center,
+                )
+                if (canAsk) {
+                    Button(onClick = onAllow, modifier = Modifier.fillMaxWidth()) { Text("Allow camera") }
+                } else {
+                    Button(
+                        onClick = {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null)),
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Open settings") }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The scanner (vault.md §4, Android layout): the camera fills the screen behind a transparent
+ * top bar, always in the dark theme's colours (it sits on a camera image), with the frame guide
+ * and the prompt card near the bottom. [camera] is false while the permission is being asked:
+ * the same screen, without the camera yet.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CameraScanner(vm: VaultHost, camera: Boolean, onBack: () -> Unit, onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     // vault.md §4: a QR code that isn't a setup code is ignored; after 5 s on one, the scanner says so.
     var notASetupCode by remember { mutableStateOf(false) }
@@ -1111,53 +1254,98 @@ private fun ScanScreen(vm: VaultHost, onDone: () -> Unit) {
     var hasTorch by remember { mutableStateOf(false) }
     var torchOn by remember { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { torchOn = false }
-    BackHandler(onBack = onDone)
-    Scaffold(topBar = {
-        TopAppBar(
-            title = { ScreenTitle("Scan a QR code") },
-            navigationIcon = { IconButton(onClick = onDone) { Icon(HaliteIcons.ArrowLeft, "Cancel") } },
-            actions = {
-                if (hasTorch) {
-                    IconButton(onClick = { torchOn = !torchOn }) {
-                        Icon(
-                            if (torchOn) HaliteIcons.FlashlightFill else HaliteIcons.Flashlight,
-                            contentDescription = if (torchOn) "Turn off torch" else "Turn on torch",
-                        )
-                    }
-                }
-            },
-        )
-    }) { pad ->
-        Column(Modifier.padding(pad)) {
-            Text("Point the camera at the QR code", modifier = Modifier.padding(16.dp))
-            if (notASetupCode) {
-                // Nothing failed: text.default, said once (politely) when it appears.
-                Text(
-                    sh.halite.vault.ScanNotice.SENTENCE,
-                    color = Halite.colors.textDefault,
-                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
+    HaliteTheme(HaliteApp.VAULT, dark = true) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            if (camera) {
+                QrScanner(
+                    modifier = Modifier.fillMaxSize(),
+                    torchOn = torchOn,
+                    onHasTorch = { hasTorch = it },
+                    onFrame = { luma, w, h, stride ->
+                        // On the camera's thread: the result goes to the screen on the main one.
+                        val result = vm.model.scanFrame(luma, w, h, stride)
+                        val scan = result.getOrNull()
+                        val show = scan?.let { notice.frame(it, android.os.SystemClock.elapsedRealtime()) } ?: false
+                        main.post {
+                            result.onFailure { e -> error = e.message }
+                            notASetupCode = show
+                            if (scan is sh.halite.vault.Scan.Added) onDone()
+                        }
+                        scan is sh.halite.vault.Scan.Added || result.isFailure
+                    },
                 )
             }
-            error?.let { StatusText(it, modifier = Modifier.padding(horizontal = 16.dp)) }
-            QrScanner(
-                modifier = Modifier.fillMaxSize(),
-                torchOn = torchOn,
-                onHasTorch = { hasTorch = it },
-                onDenied = { error = "Halite Vault needs the camera to scan. You can allow it in Settings, or paste the setup link instead." },
-                onFrame = { luma, w, h, stride ->
-                    // On the camera's thread: the result goes to the screen on the main one.
-                    val result = vm.model.scanFrame(luma, w, h, stride)
-                    val scan = result.getOrNull()
-                    val show = scan?.let { notice.frame(it, android.os.SystemClock.elapsedRealtime()) } ?: false
-                    main.post {
-                        result.onFailure { e -> error = e.message }
-                        notASetupCode = show
-                        if (scan is sh.halite.vault.Scan.Added) onDone()
+            ScanGuide(Modifier.fillMaxSize())
+            TopAppBar(
+                title = { ScreenTitle("Scan a QR code") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(HaliteIcons.ArrowLeft, "Back") } },
+                actions = {
+                    if (hasTorch) {
+                        IconButton(onClick = { torchOn = !torchOn }) {
+                            Icon(
+                                if (torchOn) HaliteIcons.FlashlightFill else HaliteIcons.Flashlight,
+                                contentDescription = if (torchOn) "Turn off torch" else "Turn on torch",
+                            )
+                        }
                     }
-                    scan is sh.halite.vault.Scan.Added || result.isFailure
                 },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             )
+            // The prompt card (surface.raised), near the bottom above the navigation bar; the
+            // not-a-setup-code notice is its second line.
+            Surface(
+                color = Halite.colors.surfaceRaised,
+                contentColor = Halite.colors.textDefault,
+                shape = RoundedCornerShape(sh.halite.ui.HaliteRadius.container),
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(16.dp),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Point the camera at the QR code")
+                    if (notASetupCode) {
+                        // Nothing failed: text.default, said once (politely) when it appears.
+                        Text(
+                            sh.halite.vault.ScanNotice.SENTENCE,
+                            color = Halite.colors.textDefault,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                    error?.let { StatusText(it) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The frame guide (vault.md §4): a centred square, 70 % of the shorter side and at most 280 dp,
+ * drawn as corner brackets (3 dp, radius.container corners) in text.default; outside it,
+ * overlay.scrim at 55 %. Decorative: screen readers have the prompt card.
+ */
+@Composable
+private fun ScanGuide(modifier: Modifier) {
+    val scrim = Halite.colors.overlayScrim.copy(alpha = 0.55f)
+    val line = Halite.colors.textDefault
+    androidx.compose.foundation.Canvas(modifier.clearAndSetSemantics {}) {
+        val side = minOf(size.minDimension * 0.7f, 280.dp.toPx())
+        val left = (size.width - side) / 2
+        val top = (size.height - side) / 2
+        val radius = androidx.compose.ui.geometry.CornerRadius(sh.halite.ui.HaliteRadius.container.toPx())
+        val hole = androidx.compose.ui.graphics.Path().apply {
+            addRoundRect(androidx.compose.ui.geometry.RoundRect(left, top, left + side, top + side, radius))
+        }
+        clipPath(hole, androidx.compose.ui.graphics.ClipOp.Difference) { drawRect(scrim) }
+        val stroke = 3.dp.toPx()
+        val arm = side * 0.2f
+        for ((x, y) in listOf(left to top, left + side - arm to top, left to top + side - arm, left + side - arm to top + side - arm)) {
+            clipRect(x - stroke, y - stroke, x + arm + stroke, y + arm + stroke) {
+                drawRoundRect(
+                    line,
+                    topLeft = androidx.compose.ui.geometry.Offset(left, top),
+                    size = androidx.compose.ui.geometry.Size(side, side),
+                    cornerRadius = radius,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(stroke),
+                )
+            }
         }
     }
 }
