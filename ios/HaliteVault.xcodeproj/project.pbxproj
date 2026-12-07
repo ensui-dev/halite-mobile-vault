@@ -285,6 +285,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/HaliteVault.entitlements;
 				INFOPLIST_FILE = Config/HaliteVault-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Halite Vault";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
@@ -309,6 +310,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/HaliteVault.entitlements;
 				INFOPLIST_FILE = Config/HaliteVault-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Halite Vault";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
