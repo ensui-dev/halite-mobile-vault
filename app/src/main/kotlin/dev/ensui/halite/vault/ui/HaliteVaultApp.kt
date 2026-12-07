@@ -37,6 +37,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -166,12 +168,21 @@ private fun spelled(digits: String) = digits.filter { it.isDigit() }.toList().jo
 @Composable
 fun HaliteVaultApp(vm: VaultHost) {
     val state by vm.model.state.collectAsState()
-    HaliteTheme(HaliteApp.VAULT) {
-        when (state.phase) {
-            Phase.SETUP -> SetupScreen(state.busy, state.status, onCreate = { vm.launch { setup() } }, vm)
-            Phase.LOCKED -> LockedScreen(state.busy, state.status, state.lockedAfterAway) { vm.launch { unlock() } }
-            Phase.KEY_LOST -> KeyLostScreen(state.status, vm)
-            Phase.UNLOCKED -> Unlocked(vm)
+    val context = LocalContext.current
+    val prefs = remember { AppPrefs(context.applicationContext) }
+    val dark = when (prefs.appearance) {
+        Appearance.SYSTEM -> isSystemInDarkTheme()
+        Appearance.LIGHT -> false
+        Appearance.DARK -> true
+    }
+    CompositionLocalProvider(LocalAppPrefs provides prefs) {
+        HaliteTheme(HaliteApp.VAULT, dark = dark) {
+            when (state.phase) {
+                Phase.SETUP -> SetupScreen(state.busy, state.status, onCreate = { vm.launch { setup() } }, vm)
+                Phase.LOCKED -> LockedScreen(state.busy, state.status, state.lockedAfterAway) { vm.launch { unlock() } }
+                Phase.KEY_LOST -> KeyLostScreen(state.status, vm)
+                Phase.UNLOCKED -> Unlocked(vm)
+            }
         }
     }
 }
@@ -399,7 +410,7 @@ private fun Unlocked(vm: VaultHost) {
         Route.CODES -> {}
     }
 
-    var hideCodes by rememberSaveable { mutableStateOf(false) }
+    val hideCodes = LocalAppPrefs.current.hideCodes
     var revealed by remember { mutableStateOf<Long?>(null) }
     var editMode by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -441,14 +452,25 @@ private fun Unlocked(vm: VaultHost) {
     ) { pad ->
         Column(Modifier.padding(pad)) {
             if (state.codes.isNotEmpty()) {
-                // Never colour alone: the words change too. Not a live region: each row's sentence
-                // says when its code changes, so nothing is announced each second.
+                // Never colour alone: the words change too. Not itself a live region: each row's
+                // sentence says when its code changes, so nothing is announced each second.
                 Text(
                     "Codes change in $secondsLeft s",
                     style = nextCode(),
                     color = if (ending) Halite.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
+                // vault.md §10: announced once, at 5 s left. This live region exists only during
+                // the last 5 s, with words that don't change, so it speaks once per cycle (and
+                // there's never an unlabelled node on screen).
+                if (ending) {
+                    Box(
+                        Modifier.size(1.dp).semantics {
+                            liveRegion = LiveRegionMode.Polite
+                            contentDescription = "Codes change in ${dev.ensui.halite.vault.NEXT_CODE_SECONDS} seconds"
+                        },
+                    )
+                }
             }
             LinearProgressIndicator(
                 progress = { secondsLeft / period.toFloat() },
@@ -1001,7 +1023,18 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
             navigationIcon = { IconButton(onClick = onDone) { Icon(HaliteIcons.ArrowLeft, "Back") } },
         )
     }) { pad ->
-        Column(Modifier.padding(pad)) {
+        val prefs = LocalAppPrefs.current
+        Column(Modifier.padding(pad).verticalScroll(rememberScrollState())) {
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Choice("Appearance", Appearance.entries, prefs.appearance, { it.label }) { prefs.changeAppearance(it) }
+            }
+            ListItem(
+                headlineContent = { Text("Hide codes") },
+                supportingContent = { Text("Shows codes only when you ask. Useful when others can see your screen.") },
+                // The whole row is the switch: one target, read as one control.
+                trailingContent = { Switch(checked = prefs.hideCodes, onCheckedChange = null) },
+                modifier = Modifier.toggleable(value = prefs.hideCodes, role = Role.Switch) { prefs.changeHideCodes(it) },
+            )
             ListItem(
                 headlineContent = { Text("Backup") },
                 supportingContent = {
@@ -1044,6 +1077,11 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
                         modifier = Modifier.semantics { contentDescription = "Backup reminders" },
                     )
                 },
+            )
+            // Fixed for the suite (D31): information, not a control.
+            ListItem(
+                headlineContent = { Text("Auto-lock") },
+                supportingContent = { Text("Locks after 1 minute away.") },
             )
             ListItem(headlineContent = { Text("Halite Vault ${dev.ensui.halite.vault.BuildConfig.VERSION_NAME}") })
             ListItem(
