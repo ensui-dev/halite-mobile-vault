@@ -17,14 +17,21 @@ public enum Backup {
         accounts == 1 ? "Restored 1 account." : "Restored \(accounts) accounts."
     }
 
+    /// Dates sit inside English sentences, so they're formatted in the app's language (English)
+    /// with the phone's region for the order (components.md): a Japanese phone gets
+    /// "December 7, 2026", not "2026年12月7日".
+    public static func textLocale(_ phone: Locale = .current) -> Locale {
+        Locale(languageCode: .english, languageRegion: phone.region)
+    }
+
     /// "halite-backup-2026-12-01.halb · 1 December 2026": the chosen file, by name and date.
-    public static func fileLine(name: String, date: Date?, locale: Locale = .current) -> String {
+    public static func fileLine(name: String, date: Date?, locale: Locale = textLocale()) -> String {
         guard let date else { return name }
         return "\(name) · \(dayLine(date, locale: locale))"
     }
 
-    /// "1 December 2026" (in the phone's language and order).
-    public static func dayLine(_ date: Date, locale: Locale = .current) -> String {
+    /// "1 December 2026" in the UK, "December 1, 2026" in the US.
+    public static func dayLine(_ date: Date, locale: Locale = textLocale()) -> String {
         date.formatted(Date.FormatStyle(locale: locale).day().month(.wide).year())
     }
 

@@ -82,6 +82,19 @@ final class BackupFormTests: XCTestCase {
         XCTAssertEqual(Backup.fileLine(name: "b.halb", date: nil), "b.halb")
     }
 
+    func testDatesAreEnglishInThePhonesRegionOrder() {
+        let date = Date(timeIntervalSince1970: 1_796_644_800) // 7 December 2026, noon UTC
+        func day(_ phone: String) -> String {
+            var f = Date.FormatStyle(locale: Backup.textLocale(Locale(identifier: phone))).day().month(.wide).year()
+            f.timeZone = TimeZone(identifier: "UTC")!
+            return date.formatted(f)
+        }
+        XCTAssertEqual(day("ja_JP"), "December 7, 2026", "English inside the English sentence")
+        XCTAssertEqual(day("en_GB"), "7 December 2026")
+        XCTAssertEqual(day("pt_PT"), "7 December 2026")
+        XCTAssertEqual(day("en_US"), "December 7, 2026")
+    }
+
     func testDeleteAllWording() {
         XCTAssertEqual(DeleteAll.title(count: 12), "Delete all 12 accounts from this iPhone?")
         XCTAssertEqual(DeleteAll.title(count: 1), "Delete your account from this iPhone?")
