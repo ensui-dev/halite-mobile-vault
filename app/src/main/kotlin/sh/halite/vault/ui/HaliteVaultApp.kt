@@ -108,6 +108,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import sh.halite.vault.VaultHost
 import sh.halite.ui.Halite
 import sh.halite.ui.HaliteApp
+import androidx.compose.foundation.layout.requiredSize
 import sh.halite.vault.CameraAccess
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -219,7 +220,7 @@ fun HaliteVaultApp(vm: VaultHost) {
     LaunchedEffect(state.phase, next) {
         if (next != null && (state.phase == Phase.SETUP || state.phase == Phase.KEY_LOST)) vm.openedNext()
     }
-    CompositionLocalProvider(LocalAppPrefs provides prefs) {
+    CompositionLocalProvider(LocalAppPrefs provides prefs, LocalDarkMark provides dark) {
         HaliteTheme(HaliteApp.VAULT, dark = dark) {
             when (state.phase) {
                 Phase.SETUP -> SetupScreen(state.busy, state.status, state.noScreenLock, onCreate = { vm.launch { setup() } }, vm)
@@ -257,6 +258,7 @@ private fun SetupScreen(busy: Boolean, status: String?, noScreenLock: Boolean, o
         Column(Modifier.padding(pad)) {
             Centred {
                 // vault.md §1, welcome.
+                AppMark()
                 Text(
                     "Your codes, on this phone",
                     style = MaterialTheme.typography.headlineSmall,
@@ -286,6 +288,36 @@ private fun SetupScreen(busy: Boolean, status: String?, noScreenLock: Boolean, o
     }
 }
 
+/**
+ * The app's mark at the top of the full-screen states (pattern 17): the launcher tile, the "va"
+ * foreground on the accent background, cut as a launcher does (its 72 dp of the 108 dp layers
+ * shown), at 64 dp like the privacy cover (components). Decorative: the title follows. At
+ * accessibility text sizes (fontScale >= 1.5) it shrinks first, to 48 dp (pattern 17). In the
+ * dark theme it's the dark pair (components: inside the app the mark follows the theme; the
+ * launcher icon has no dark version).
+ */
+@Composable
+private fun AppMark() {
+    val dark = LocalDarkMark.current
+    val tile = if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f) 48.dp else 64.dp
+    Box(
+        Modifier.size(tile)
+            .clip(RoundedCornerShape(sh.halite.ui.HaliteRadius.dialog))
+            .background(androidx.compose.ui.res.colorResource(if (dark) sh.halite.vault.R.color.mark_background_dark else sh.halite.vault.R.color.ic_launcher_background))
+            .semantics { testTag = "app-mark" },
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(if (dark) sh.halite.vault.R.drawable.mark_foreground_dark else sh.halite.vault.R.drawable.ic_launcher_foreground),
+            contentDescription = null,
+            modifier = Modifier.requiredSize(tile * 1.5f).semantics { testTag = if (dark) "app-mark-dark" else "app-mark-light" },
+        )
+    }
+}
+
+/** The theme the app is shown in (its Appearance setting or the phone's), for [AppMark]. */
+private val LocalDarkMark = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 /** Pattern 17, no screen lock: shown when setup or restore finds none. */
 @Composable
 private fun NoScreenLockScreen(vm: VaultHost) {
@@ -298,7 +330,7 @@ private fun NoScreenLockScreen(vm: VaultHost) {
     Scaffold { pad ->
         Column(Modifier.padding(pad)) {
             Centred {
-                Icon(HaliteIcons.Lock, contentDescription = null, modifier = Modifier.size(32.dp))
+                AppMark()
                 Text(
                     "Set a screen lock to use Halite Vault",
                     style = MaterialTheme.typography.headlineSmall,
@@ -321,7 +353,7 @@ private fun LockedScreen(busy: Boolean, status: String?, afterAway: Boolean, onU
     Scaffold { pad ->
         Column(Modifier.padding(pad)) {
             Centred {
-                Icon(HaliteIcons.Lock, contentDescription = null, modifier = Modifier.size(32.dp))
+                AppMark()
                 Text("Halite Vault is locked", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
                 // Pattern 17, locked: the body, then the auto-lock line under it.
                 Text("Unlock with your fingerprint, face or screen lock.", textAlign = TextAlign.Center)
@@ -346,7 +378,7 @@ private fun KeyLostScreen(noScreenLock: Boolean, vm: VaultHost) {
         Column(Modifier.padding(pad)) {
             Centred {
                 // Pattern 17, key lost; vault.md §2.
-                Icon(HaliteIcons.Warning, contentDescription = null, modifier = Modifier.size(32.dp))
+                AppMark()
                 Text(
                     "Halite Vault can't open your accounts",
                     style = MaterialTheme.typography.headlineSmall,
