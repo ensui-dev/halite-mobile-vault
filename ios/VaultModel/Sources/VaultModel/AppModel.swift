@@ -55,11 +55,18 @@ public final class AppModel {
     @ObservationIgnored private let guardKey: KeyGuard
     @ObservationIgnored private let reminders: ReminderStore
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let autoFill: AutoFillIdentities
+    /// What was last handed to the system's list (nil: not since this unlock), so it's replaced
+    /// only when it changes, one replacement after another.
+    @ObservationIgnored private var registered: [AutoFillEntry]?
+    @ObservationIgnored private var autoFillSync: Task<Void, Never>?
     @ObservationIgnored private var vault: OpenVault?
     @ObservationIgnored private var leftAt: Date?
 
-    public init(store: Store, guard guardKey: KeyGuard, reminders: ReminderStore = MemoryReminderStore(), now: @escaping () -> Date = Date.init) {
+    public init(store: Store, guard guardKey: KeyGuard, reminders: ReminderStore = MemoryReminderStore(),
+                autoFill: AutoFillIdentities = NoAutoFill(), now: @escaping () -> Date = Date.init) {
         self.store = store
+        self.autoFill = autoFill
         self.guardKey = guardKey
         self.reminders = reminders
         self.now = now
@@ -91,6 +98,7 @@ public final class AppModel {
             let shown = query.isEmpty ? all : try v.accounts(query: query)
             if accounts != shown { accounts = shown }
             if accountCount != all.count { accountCount = all.count }
+            syncAutoFill(AutoFillEntry.entries(all))
             codes = current
             if backupNeed != need { backupNeed = need }
             // What the locked-vault reminder check needs (DM9): no names, just whether and how many.
@@ -127,6 +135,8 @@ public final class AppModel {
         lockedAfterAway = false
         query = ""
         highlighted = []
+        // Once per unlock, the system's list is brought up to date whatever it held.
+        registered = nil
         refresh()
     }
 
@@ -236,6 +246,10 @@ public final class AppModel {
         let s = SendableStore(store)
         try? await Task.detached { try s.store.delete() }.value
         guardKey.deleteKey()
+        registered = nil
+        let previous = autoFillSync
+        let identities = autoFill
+        autoFillSync = Task { await previous?.value; await identities.removeAll() }
         // Nothing left to back up: no reminder, no last backup. The switch and the one-time
         // permission offer stay as they were.
         var r = reminders.load()
@@ -250,6 +264,26 @@ public final class AppModel {
         planReminder()
         phase = .setup
     }
+
+    // MARK: AutoFill
+
+    private func syncAutoFill(_ entries: [AutoFillEntry]) {
+        guard entries != registered else { return }
+        registered = entries
+        let previous = autoFillSync
+        let identities = autoFill
+        autoFillSync = Task { await previous?.value; await identities.replace(with: entries) }
+    }
+
+    /// AutoFill was just turned on for Halite Vault: the list goes to the system now (when the
+    /// vault is open; otherwise at the next unlock).
+    public func autoFillTurnedOn() {
+        registered = nil
+        refresh()
+    }
+
+    /// Waits for the system's list to be up to date (tests).
+    public func autoFillSynced() async { await autoFillSync?.value }
 
     // MARK: Accounts
 

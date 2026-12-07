@@ -416,6 +416,56 @@ final class AppModelTests: XCTestCase {
         XCTAssertNotEqual(app.phase, .unlocked)
     }
 
+    func testTheSystemsAutoFillListHasOnlyWebsitesAndServices() async {
+        let list = RecordedAutoFill()
+        let m = AppModel(store: CoreStore(dir: dir), guard: keys, autoFill: list, now: { [unowned self] in clock })
+        await m.setup()
+        m.addLink(Data(github.utf8))
+        let id = m.accounts[0].id
+        await m.autoFillSynced()
+        let v1 = await list.lists.last
+        XCTAssertEqual(v1, [], "no website: not in the list")
+        let before = await list.lists.count
+
+        XCTAssertNil(m.setWebsite(id: id, website: "GitHub.com"))
+        await m.autoFillSynced()
+        let v2 = await list.lists.last
+        XCTAssertEqual(v2, [AutoFillEntry(id: id, website: "github.com", service: "GitHub")],
+                       "the website as AutoFill matches it, the service name, never the account")
+        let afterWebsite = await list.lists.count
+        XCTAssertEqual(afterWebsite, before + 1)
+
+        // Codes refresh every second; the list is only replaced when it changes.
+        m.tick()
+        m.tick()
+        await m.autoFillSynced()
+        let v3 = await list.lists.count
+        XCTAssertEqual(v3, afterWebsite)
+
+        // Once per unlock, whatever it held.
+        m.lock()
+        await m.unlock()
+        await m.autoFillSynced()
+        let v4 = await list.lists.count
+        XCTAssertEqual(v4, afterWebsite + 1)
+
+        // Turned on in the system's settings: sent again now.
+        m.autoFillTurnedOn()
+        await m.autoFillSynced()
+        let v5 = await list.lists.count
+        XCTAssertEqual(v5, afterWebsite + 2)
+
+        XCTAssertNil(m.remove(id: id))
+        await m.autoFillSynced()
+        let v6 = await list.lists.last
+        XCTAssertEqual(v6, [], "a deleted account leaves the list")
+
+        await m.startOver()
+        await m.autoFillSynced()
+        let v7 = await list.removedAll
+        XCTAssertEqual(v7, 1)
+    }
+
     func testMergedSentences() {
         XCTAssertEqual(Merged(added: 0, alreadyHere: 0).sentence, "This backup has no accounts.")
         XCTAssertEqual(Merged(added: 0, alreadyHere: 3).sentence, "All 3 accounts were already here.")
@@ -468,4 +518,12 @@ final class AppModelTests: XCTestCase {
         r.lastRemindedAt = t + 30 * 86400
         XCTAssertFalse(r.due(at: t + 31 * 86400))
     }
+}
+
+/// The system's AutoFill list, recorded.
+actor RecordedAutoFill: AutoFillIdentities {
+    private(set) var lists: [[AutoFillEntry]] = []
+    private(set) var removedAll = 0
+    func replace(with entries: [AutoFillEntry]) async { lists.append(entries) }
+    func removeAll() async { removedAll += 1 }
 }

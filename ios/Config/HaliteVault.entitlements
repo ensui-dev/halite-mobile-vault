@@ -10,6 +10,9 @@
 	<!-- The app's own default group, listed so the AutoFill extension can list it too and reach
 	     the same Secure Enclave key and biometry state. Being the first (and only) group, it stays
 	     the default where items are added, which is where they already are: nothing moves. -->
+	<!-- Fills codes from the AutoFill extension, and keeps the system's list of websites (§9a). -->
+	<key>com.apple.developer.authentication-services.autofill-credential-provider</key>
+	<true/>
 	<key>keychain-access-groups</key>
 	<array>
 		<string>$(AppIdentifierPrefix)sh.halite.vault</string>

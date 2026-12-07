@@ -10,7 +10,8 @@ struct HaliteVaultApp: App {
     @State private var model = AppModel(
         store: CoreStore(dir: VaultFolder.location().path),
         guard: SecureEnclaveKeyGuard(),
-        reminders: DefaultsReminderStore())
+        reminders: DefaultsReminderStore(),
+        autoFill: SystemAutoFillIdentities())
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("appearance") private var appearance = Appearance.system
 
@@ -41,6 +42,8 @@ struct HaliteVaultApp: App {
 struct RootView: View {
     let model: AppModel
     @Environment(\.scenePhase) private var scenePhase
+    /// AutoFill's state at the last look (nil: not looked yet).
+    @State private var autoFillWasOn: Bool?
 
     var body: some View {
         Group {
@@ -64,7 +67,14 @@ struct RootView: View {
         // The backup reminder follows the model's plan (DM9).
         .task(id: model.reminderPlan) { await ReminderNotifications.schedule(model.reminderPlan) }
         .task(id: scenePhase) {
-            if scenePhase == .active { await ReminderNotifications.collectShown(into: model) }
+            if scenePhase == .active {
+                await ReminderNotifications.collectShown(into: model)
+                // AutoFill turned on in the system's settings meanwhile: the websites go to its
+                // list now, not at the next unlock.
+                let on = await SystemAutoFillIdentities.enabled()
+                if on && autoFillWasOn == false { model.autoFillTurnedOn() }
+                autoFillWasOn = on
+            }
         }
     }
 }
