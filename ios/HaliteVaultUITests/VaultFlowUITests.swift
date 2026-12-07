@@ -26,6 +26,8 @@ final class VaultFlowUITests: XCTestCase {
         snapshot("1-empty")
 
         app.buttons["Add account"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Paste"].waitForExistence(timeout: 5), "the system paste control")
+        snapshot("1b-add")
         app.buttons["Enter a setup key"].tap()
         app.textFields["Service"].tap()
         app.textFields["Service"].typeText("GitHub")
@@ -76,6 +78,14 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 5), "the new account is listed")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Codes change in'")).firstMatch.exists)
         snapshot("2-account")
+
+        // A tap copies: "Copied" takes the account line's place, and the code stays (pattern 11).
+        row.tap()
+        XCTAssertTrue(app.staticTexts["Copied"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.staticTexts["me@example.net"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]{3} [0-9]{3}'")).firstMatch.exists, "the code stays")
+        snapshot("2a-copied")
+        XCTAssertTrue(app.staticTexts["me@example.net"].waitForExistence(timeout: 4), "back after 2 s")
 
         // Edit opens from the row's menu; the setup key is never shown.
         app.staticTexts["GitHub"].press(forDuration: 1.5)
