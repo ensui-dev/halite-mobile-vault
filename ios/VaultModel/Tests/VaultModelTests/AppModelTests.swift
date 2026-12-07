@@ -59,6 +59,24 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(keys.reasons, ["Unlock Halite Vault"])
     }
 
+    func testTheVaultFolderIsKeptOutOfDeviceBackups() async throws {
+        func excluded() throws -> Bool? {
+            try URL(fileURLWithPath: dir, isDirectory: true).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+        }
+        let m = model()
+        XCTAssertEqual(try excluded(), true, "excluded as soon as the store exists")
+        // Even if it was cleared (an older install), creating the vault sets it again.
+        var url = URL(fileURLWithPath: dir, isDirectory: true)
+        var off = URLResourceValues()
+        off.isExcludedFromBackup = false
+        try url.setResourceValues(off)
+        await m.setup()
+        XCTAssertEqual(m.phase, .unlocked)
+        XCTAssertEqual(try excluded(), true)
+        XCTAssertNil(m.addLink(Data(github.utf8)))
+        XCTAssertEqual(try excluded(), true, "the vault's files live in the excluded folder")
+    }
+
     func testCancellingThePromptLeavesItLockedWithoutAMessage() async {
         await model().setup()
         let m = model()
