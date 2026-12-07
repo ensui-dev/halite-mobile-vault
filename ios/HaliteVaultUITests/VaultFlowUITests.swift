@@ -121,8 +121,19 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Phosphor'")).firstMatch.exists, "HaliteUI's icons")
         snapshot("2d-licences")
         app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        // Hide codes: dots, [Show] for 10 s, and screen readers hear "code hidden".
+        app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Hide codes'")).firstMatch.switches.firstMatch.tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["Accounts"].waitForExistence(timeout: 5))
+        let codeRow = app.descendants(matching: .any)["account-row"].firstMatch
+        XCTAssertTrue(codeRow.label.hasSuffix("code hidden"), codeRow.label)
+        XCTAssertTrue(app.staticTexts["••• •••"].exists)
+        snapshot("2e-hidden")
+        app.buttons["Show code"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]{3} [0-9]{3}'")).firstMatch.waitForExistence(timeout: 2), "shown")
+        XCTAssertFalse(app.buttons["Show code"].exists)
+        XCTAssertTrue(app.staticTexts["••• •••"].waitForExistence(timeout: 12), "hidden again after 10 s")
     }
 
     /// Opens Settings from the menu, with one tap each: no retries, since a person gets none.

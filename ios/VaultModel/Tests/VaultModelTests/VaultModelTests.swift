@@ -55,6 +55,22 @@ final class CountdownTests: XCTestCase {
     }
 }
 
+final class RevealTests: XCTestCase {
+    func testOneCodeShowsForTenSeconds() {
+        let t = Date(timeIntervalSince1970: 1_000)
+        var r = Reveal()
+        XCTAssertFalse(r.isShown(1, at: t))
+        r.show(1, at: t)
+        XCTAssertTrue(r.isShown(1, at: t.addingTimeInterval(9.9)))
+        XCTAssertFalse(r.isShown(1, at: t.addingTimeInterval(10)))
+        XCTAssertFalse(r.isShown(2, at: t))
+        r.show(2, at: t)
+        XCTAssertFalse(r.isShown(1, at: t), "showing another hides the first")
+        r.hide()
+        XCTAssertFalse(r.isShown(2, at: t))
+    }
+}
+
 final class MaskedTests: XCTestCase {
     func testDotsKeepTheGrouping() {
         XCTAssertEqual(Masked.code("123 456"), "••• •••")

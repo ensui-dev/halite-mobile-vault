@@ -30,6 +30,7 @@ struct SettingsView: View {
     /// Back to Accounts (after a merge, where the new rows are highlighted).
     let close: () -> Void
     @AppStorage("appearance") private var appearance = Appearance.system
+    @AppStorage("hide-codes") private var hideCodes = false
     @Environment(\.haliteColors) private var colors
     @State private var backingUp = false
     @State private var restoring = false
@@ -44,6 +45,16 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
             } header: {
                 Text("Appearance")
+            }
+            Section {
+                Toggle(isOn: $hideCodes) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Hide codes")
+                        Text("Shows codes only when you ask. Useful when others can see your screen.")
+                            .font(HaliteType.detail).foregroundStyle(colors.textMuted)
+                    }
+                }
+                .tint(colors.actionPrimary)
             }
             Section {
                 row("Back up now", detail: model.lastBackupAt.map { "Last backup: \(Backup.dayLine($0))" } ?? "No backup yet") {

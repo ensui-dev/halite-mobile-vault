@@ -82,7 +82,12 @@ struct AccountsList: View {
     @Binding var backingUp: Bool
     @Binding var editing: AccountInfo?
     @State private var copied: UInt64?
+    /// Settings → Hide codes: codes show only when asked, one at a time for 10 s.
+    @AppStorage("hide-codes") private var hideCodes = false
+    @State private var reveal = Reveal()
     @Environment(\.haliteColors) private var colors
+    /// The screen is recorded or mirrored: no code shows, and none can be shown (pattern 10).
+    @Environment(\.isSceneCaptured) private var captured
 
     private var mainPeriod: Int { Countdown.mainPeriod(model.codes.values.map { Int($0.period) }) }
 
@@ -160,11 +165,18 @@ struct AccountsList: View {
     private func row(_ account: AccountInfo) -> some View {
         let code = model.codes[account.id]
         let next = model.next[account.id]
-        return AccountRow(account: account, code: code, next: next, mainPeriod: mainPeriod, copied: copied == account.id)
+        // The list redraws every second with the codes, so a shown code hides again on time.
+        let hidden = hideCodes && !reveal.isShown(account.id, at: Date())
+        let canShow = hidden && !captured
+        return AccountRow(account: account, code: code, next: next, mainPeriod: mainPeriod, copied: copied == account.id,
+                          hidden: hidden, onShow: canShow ? { reveal.show(account.id, at: Date()) } : nil)
             .contentShape(Rectangle())
             .onTapGesture { copy(account) }
             .contextMenu {
                 Button("Copy code", systemImage: "doc.on.doc") { copy(account) }
+                if canShow {
+                    Button("Show code", systemImage: "eye") { reveal.show(account.id, at: Date()) }
+                }
                 Button("Edit", systemImage: "pencil") { editing = account }
             }
             .swipeActions(edge: .trailing) {
@@ -174,6 +186,11 @@ struct AccountsList: View {
                 .haliteSwipeTint(.primary)
             }
             .accessibilityAction(named: "Copy code") { copy(account) }
+            .accessibilityActions {
+                if canShow {
+                    Button("Show code") { reveal.show(account.id, at: Date()) }
+                }
+            }
             .accessibilityAction(named: "Edit") { editing = account }
             .listRowBackground(model.highlighted.contains(account.id) ? colors.accentSubtle : Color.clear)
             .animation(.easeOut(duration: 2), value: model.highlighted)
@@ -232,10 +249,16 @@ struct AccountRow: View {
     let next: CodeInfo?
     let mainPeriod: Int
     let copied: Bool
+    /// Hide codes is on and this code isn't being shown.
+    let hidden: Bool
+    /// [Show] for 10 s; nil when the code can't be shown (not hidden, or the screen is recorded).
+    let onShow: (() -> Void)?
     @Environment(\.haliteColors) private var colors
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The screen is recorded or mirrored: codes don't show (pattern 10).
     @Environment(\.isSceneCaptured) private var captured
+
+    private var masked: Bool { hidden || captured }
 
     var body: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
@@ -269,10 +292,21 @@ struct AccountRow: View {
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
             VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
-                Text(code.map { captured ? Masked.code($0.display) : $0.display } ?? "")
-                    .font(HaliteType.codeRow)
-                    .foregroundStyle(colors.textDefault)
-                if let next, !captured {
+                HStack(spacing: 8) {
+                    Text(code.map { masked ? Masked.code($0.display) : $0.display } ?? "")
+                        .font(HaliteType.codeRow)
+                        .foregroundStyle(colors.textDefault)
+                    if let onShow {
+                        Button(action: onShow) {
+                            HaliteIconView(.eye, size: 22).foregroundStyle(colors.actionPrimary)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Show code")
+                    }
+                }
+                if let next, !masked {
                     Text("Next: \(next.display)")
                         .font(HaliteType.detail.monospacedDigit())
                         .foregroundStyle(colors.textMuted)
@@ -283,13 +317,14 @@ struct AccountRow: View {
         .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
+        .accessibilityIdentifier("account-row")
     }
 
     /// "GitHub, you@example.net, code 1 2 3 4 5 6, changes in 12 seconds"; hidden: "…, code hidden".
     private var spoken: String {
         var parts = [account.title]
         if !account.issuer.isEmpty { parts.append(account.account) }
-        if captured {
+        if masked {
             parts.append("code hidden")
         } else if let code {
             parts.append("code " + code.digits.map(String.init).joined(separator: " "))

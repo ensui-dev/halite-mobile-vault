@@ -18,6 +18,9 @@ struct AccountView: View {
     @State private var confirmingLeave = false
     /// The screen is recorded or mirrored: the code doesn't show (pattern 10).
     @Environment(\.isSceneCaptured) private var captured
+    /// Settings → Hide codes: shown for 10 s on request, as in the list.
+    @AppStorage("hide-codes") private var hideCodes = false
+    @State private var reveal = Reveal()
 
     init(model: AppModel, account: AccountInfo) {
         self.model = model
@@ -33,9 +36,20 @@ struct AccountView: View {
             if let code = model.codes[account.id] {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(captured ? Masked.code(code.display) : code.display)
-                            .font(HaliteType.codeDisplay)
-                            .accessibilityLabel(captured ? "Code hidden" : code.digits.map(String.init).joined(separator: " "))
+                        let masked = captured || (hideCodes && !reveal.isShown(account.id, at: Date()))
+                        HStack(spacing: 8) {
+                            Text(masked ? Masked.code(code.display) : code.display)
+                                .font(HaliteType.codeDisplay)
+                                .accessibilityLabel(masked ? "Code hidden" : code.digits.map(String.init).joined(separator: " "))
+                            if masked && !captured {
+                                Button { reveal.show(account.id, at: Date()) } label: {
+                                    HaliteIconView(.eye, size: 24).foregroundStyle(colors.actionPrimary)
+                                        .frame(width: 44, height: 44)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Show code")
+                            }
+                        }
                         Button("Copy code") {
                             UIPasteboard.general.setItems(
                                 [[UTType.utf8PlainText.identifier: code.digits]],
