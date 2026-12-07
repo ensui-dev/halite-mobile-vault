@@ -171,6 +171,25 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(m.needsPasscode)
     }
 
+    func testActionsReachingALockedVaultSayNothing() async throws {
+        let m = model()
+        await m.setup()
+        XCTAssertNil(m.addLink(Data(github.utf8)))
+        m.lock()
+        // §1: never a "Halite Vault is locked." message; the lock screen is up, the action dropped.
+        XCTAssertNil(m.addLink(Data(bank.utf8)))
+        XCTAssertNil(m.deleteUnbackedUp())
+        do {
+            _ = try await m.backup(passphrase: Data("correct horse".utf8))
+            XCTFail("no backup while locked")
+        } catch {
+            XCTAssertEqual(error as? ModelError, .locked)
+            XCTAssertNil((error as? LocalizedError)?.errorDescription, "nothing to show")
+        }
+        await m.unlock()
+        XCTAssertEqual(m.allAccounts().map(\.issuer), ["GitHub"], "nothing was added or deleted")
+    }
+
     func testAKeySetupFailureSaysTryAgain() async {
         struct EnclaveRefused: Error {}
         keys.createError = EnclaveRefused()

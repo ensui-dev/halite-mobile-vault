@@ -146,6 +146,8 @@ struct BackupView: View {
                 let file = try await model.backup(passphrase: passphrase)
                 working = false
                 then(file)
+            } catch ModelError.locked {
+                working = false   // the lock screen is up: nothing to say
             } catch {
                 working = false
                 failed(describe(error))
