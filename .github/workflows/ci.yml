@@ -25,9 +25,9 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" > /dev/null
       - name: Unit tests, lint, and the debug and release builds
         env:
-          # The core's AARs and its Gradle plugin come from halite-mobile-core's GitHub Packages
+          # The core's AARs and its Gradle plugin come from halite-core-mobile's GitHub Packages
           # (decision D58). Maven packages can't grant other repositories access (their access
-          # is halite-mobile-core's own), so this workflow's token can't read them: the
+          # is halite-core-mobile's own), so this workflow's token can't read them: the
           # HALITE_PACKAGES_TOKEN secret is the owner's classic token with read:packages only.
           HALITE_PACKAGES_USER: ${{ github.repository_owner }}
           HALITE_PACKAGES_TOKEN: ${{ secrets.HALITE_PACKAGES_TOKEN }}

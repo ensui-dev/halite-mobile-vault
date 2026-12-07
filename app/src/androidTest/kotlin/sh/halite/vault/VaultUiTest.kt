@@ -1,5 +1,6 @@
 package sh.halite.vault
 
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -492,6 +493,25 @@ class VaultUiTest {
         assertTrue(all.all { it.intent.component?.className == MainActivity::class.java.name })
         QuickActions.publish(context, hasCamera = false)
         assertEquals(listOf("Search accounts"), androidx.core.content.pm.ShortcutManagerCompat.getDynamicShortcuts(context).map { it.shortLabel.toString() })
+    }
+
+    @Test fun shortcutIconsAreTheGlyphInActionPrimaryOnSurfacePage() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val colors = sh.halite.ui.haliteColors(sh.halite.ui.HaliteApp.VAULT, sh.halite.ui.HaliteMode.LIGHT)
+        val page = colors.surfacePage.toArgb()
+        val glyph = colors.actionPrimary.toArgb()
+        for (s in QuickActions.shortcuts(hasCamera = true)) {
+            val icon = QuickActions.icon(context, s.glyph)
+            assertEquals(s.label, icon.width, icon.height)
+            val pixels = IntArray(icon.width * icon.height).also { icon.getPixels(it, 0, icon.width, 0, 0, icon.width, icon.height) }
+            // The background fills the edges; the glyph sits whole inside the 66dp safe zone.
+            assertEquals(s.label, page, icon.getPixel(0, 0))
+            val inked = pixels.indices.filter { pixels[it] == glyph }
+            assertTrue("${s.label}: the glyph is drawn", inked.size > icon.width)
+            val safe = icon.width * 33f / 108f
+            val c = icon.width / 2f
+            assertTrue("${s.label}: inside the safe zone", inked.all { Math.hypot((it % icon.width - c).toDouble(), (it / icon.width - c).toDouble()) < safe })
+        }
     }
 
     private fun bounds(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true)[0].getBoundsInRoot()
