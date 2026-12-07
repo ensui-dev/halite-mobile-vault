@@ -21,6 +21,9 @@ public final class AppModel {
     public private(set) var phase: Phase
     /// A system prompt (or slow work) is under way.
     public private(set) var busy = false
+    /// vault.md §1: [Get started] or [Restore from backup file] found no passcode. The "Set a
+    /// passcode" screen shows until one is set (`passcodeCheck()` when the app comes back).
+    public private(set) var needsPasscode = false
     /// The outcome of setup, unlock or restore, shown on those screens.
     public private(set) var status: String?
     public private(set) var accounts: [AccountInfo] = []
@@ -154,7 +157,9 @@ public final class AppModel {
     private func newVault(_ build: @escaping @Sendable (Store, Data, Data) throws -> OpenVault) async throws {
         switch guardKey.availability() {
         case .ready: break
-        case .noPasscode: throw ModelError.message("Set a passcode for this iPhone first (Settings → Face ID & Passcode).")
+        case .noPasscode:
+            needsPasscode = true
+            throw KeyGuardError.cancelled
         case .unavailable: throw ModelError.message("This iPhone can't protect a key with Face ID, Touch ID or a passcode.")
         }
         let g = guardKey, s = SendableStore(store)
@@ -166,6 +171,21 @@ public final class AppModel {
             return SendableVault(try build(s.store, key, wrapped))
         }.value
         opened(v.vault)
+    }
+
+    /// Before restoring: true if there's a passcode to keep the restored key behind; otherwise
+    /// the "Set a passcode" screen shows (§1, §2).
+    public func passcodeReady() -> Bool {
+        if guardKey.availability() == .noPasscode {
+            needsPasscode = true
+            return false
+        }
+        return true
+    }
+
+    /// The app is back (maybe from Settings): the "Set a passcode" screen leaves once one is set.
+    public func passcodeCheck() {
+        if needsPasscode && guardKey.availability() != .noPasscode { needsPasscode = false }
     }
 
     /// Setup: a new empty vault.
@@ -260,6 +280,12 @@ public final class AppModel {
 
     public func edit(id: UInt64, issuer: String, account: String) -> String? {
         attempt { try vault?.edit(id: id, issuer: issuer, account: account) }
+    }
+
+    /// An account's Website (vault.md §5, DM26): the core shortens a pasted address to the
+    /// website and refuses what can't be one. Returns the core's sentence to show, or nil.
+    public func setWebsite(id: UInt64, website: String) -> String? {
+        attempt { try vault?.setWebsite(id: id, website: website.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }
 
     public func remove(id: UInt64) -> String? {

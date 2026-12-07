@@ -125,9 +125,20 @@ final class AppModelTests: XCTestCase {
     func testNoPasscodeMeansNoSetup() async {
         keys.available = .noPasscode
         let m = model()
+        XCTAssertFalse(m.needsPasscode, "not shown before Get started")
         await m.setup()
         XCTAssertEqual(m.phase, .setup)
-        XCTAssertEqual(m.status, "Set a passcode for this iPhone first (Settings → Face ID & Passcode).")
+        XCTAssertTrue(m.needsPasscode)
+        XCTAssertNil(m.status, "the screen says it")
+        m.passcodeCheck()
+        XCTAssertTrue(m.needsPasscode, "still no passcode")
+        keys.available = .ready
+        m.passcodeCheck()
+        XCTAssertFalse(m.needsPasscode, "leaves by itself once a passcode is set")
+
+        keys.available = .noPasscode
+        XCTAssertFalse(m.passcodeReady(), "Restore goes through it too")
+        XCTAssertTrue(m.needsPasscode)
     }
 
     func testTheNextCodeShowsInTheLastFiveSeconds() async {
@@ -315,6 +326,20 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(BackupCheckCopy.detail(check(0, 1, missing: 1)), "This backup has no accounts. The account on this phone isn't in it.")
         XCTAssertFalse(BackupCheckCopy.offersBackUp(check(0, 0, missing: 0)))
         XCTAssertTrue(BackupCheckCopy.offersBackUp(check(0, 2, missing: 2)), "an empty backup lacks the phone's accounts")
+    }
+
+    func testWebsiteIsShortenedOrRefusedWithTheCoresSentence() async {
+        let m = model()
+        await m.setup()
+        m.addLink(Data(github.utf8))
+        let id = m.accounts[0].id
+        XCTAssertNil(m.setWebsite(id: id, website: " https://github.com/login "))
+        XCTAssertEqual(m.accounts[0].websiteDisplay, "github.com")
+        let refused = m.setWebsite(id: id, website: "not a website")
+        XCTAssertNotNil(refused)
+        XCTAssertEqual(m.accounts[0].websiteDisplay, "github.com", "nothing changed")
+        XCTAssertNil(m.setWebsite(id: id, website: ""))
+        XCTAssertEqual(m.accounts[0].websiteDisplay, "", "empty clears it")
     }
 
     func testMergedSentences() {

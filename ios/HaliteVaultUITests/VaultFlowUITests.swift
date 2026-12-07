@@ -126,6 +126,20 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertTrue(leave.staticTexts["Your changes to GitHub are lost."].exists)
         leave.buttons["Leave"].tap()
 
+        // Website (DM26): a pasted address is saved as the website, by the core.
+        app.staticTexts["GitHub"].press(forDuration: 1.5)
+        app.buttons["Edit"].tap()
+        let websiteField = app.textFields["Website"]
+        XCTAssertTrue(websiteField.waitForExistence(timeout: 5))
+        websiteField.tap()
+        websiteField.typeText("https://github.com/login")
+        app.navigationBars.buttons["Save"].tap()
+        XCTAssertTrue(app.navigationBars["Accounts"].waitForExistence(timeout: 5), "saved")
+        app.staticTexts["GitHub"].press(forDuration: 1.5)
+        app.buttons["Edit"].tap()
+        XCTAssertEqual(app.textFields["Website"].value as? String, "github.com")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
         // Swipe reveals Edit only, never a delete (vault.md §3).
         XCTAssertTrue(app.staticTexts["GitHub"].waitForExistence(timeout: 5))
         app.staticTexts["GitHub"].swipeLeft()
