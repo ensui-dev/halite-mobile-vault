@@ -15,6 +15,9 @@ public protocol Store: AnyObject {
     func createRestored(dataKey: Data, wrappedKey: Data) throws -> OpenVault
     /// Adds the read backup's accounts that `into` doesn't have yet (DM13).
     func mergeRestored(into: OpenVault) throws -> Merged
+    /// Check backup file (§7a): compares the read backup with `against` by setup key, changing
+    /// nothing, and forgets the backup.
+    func checkRestored(against: OpenVault) throws -> BackupCheck
     func delete() throws
 }
 
@@ -96,6 +99,12 @@ public final class CoreStore: Store {
         let r = try v.vault.mergeBackup(backup: contents)
         restored = nil
         return Merged(added: Int(r.added), alreadyHere: Int(r.alreadyHere))
+    }
+
+    public func checkRestored(against: OpenVault) throws -> BackupCheck {
+        guard let contents = restored, let v = against as? CoreVault else { throw ModelError.message("No backup was read.") }
+        defer { restored = nil }
+        return try v.vault.checkBackup(backup: contents)
     }
 
     public func delete() throws { try store.delete() }

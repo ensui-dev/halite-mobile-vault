@@ -1,3 +1,4 @@
+import HaliteCore
 import HaliteUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -10,9 +11,13 @@ extension UTType {
 
 /// Restore from backup file (vault.md §7): choose the file, enter its passphrase, restore.
 /// `merging`: from Settings, with accounts already here (DM13): adds the ones that aren't.
+/// `checking`: Check backup file (§7a), the same steps, comparing without changing anything.
 struct RestoreView: View {
     let model: AppModel
     let merging: Bool
+    var checking = false
+    /// [Back up now] after a check that found accounts missing.
+    var backUp: (() -> Void)? = nil
     /// Cancel, or [Done] after a merge. A first-run or key-lost restore needs no call: the vault
     /// opens and Accounts replaces the screen.
     let done: () -> Void
@@ -24,18 +29,19 @@ struct RestoreView: View {
     @State private var working = false
     @State private var error: String?
     @State private var merged: String?
+    @State private var checked: BackupCheck?
     /// A restore was tried: the model's status (set when opening the vault fails) is this screen's.
     @State private var tried = false
 
     var body: some View {
         NavigationStack {
             Group {
-                if let merged { result(merged) } else { steps }
+                if let checked { checkResult(checked) } else if let merged { result(merged) } else { steps }
             }
-            .navigationTitle("Restore from backup file")
+            .navigationTitle(checking ? "Check backup file" : "Restore from backup file")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if merged == nil {
+                if merged == nil && checked == nil {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { done() }.disabled(working)
                     }
@@ -55,7 +61,9 @@ struct RestoreView: View {
     private var steps: some View {
         Form {
             Section {
-                Text(merging
+                Text(checking
+                     ? "Choose a backup file, then enter its passphrase. Nothing on this phone changes."
+                     : merging
                      ? "Choose a backup file, then enter its passphrase. Accounts already on this phone aren't added twice."
                      : "Choose your backup file, then enter its passphrase.")
             }
@@ -88,7 +96,8 @@ struct RestoreView: View {
             }
             Section {
                 Button { restore() } label: {
-                    Text(working || model.busy ? "Restoring…" : "Restore").frame(maxWidth: .infinity)
+                    Text(checking ? (working ? "Checking…" : "Check") : working || model.busy ? "Restoring…" : "Restore")
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.halite(file == nil ? .secondary : .primary))
                 .disabled(file == nil || passphrase.isEmpty || working || model.busy)
@@ -126,7 +135,11 @@ struct RestoreView: View {
             do {
                 _ = try await model.readBackup(file: file, passphrase: p)
                 passphrase = ""
-                if merging {
+                if checking {
+                    let c = try await model.checkRestored()
+                    checked = c
+                    AccessibilityNotification.Announcement("\(BackupCheckCopy.opens) \(BackupCheckCopy.detail(c))").post()
+                } else if merging {
                     let m = try await model.mergeRestored()
                     merged = m.sentence
                     AccessibilityNotification.Announcement(m.sentence).post()
@@ -139,6 +152,27 @@ struct RestoreView: View {
                 self.error = describe(error)
             }
         }
+    }
+
+    /// After a check (§7a): it opens, and how it compares; [Back up now] when some are missing.
+    private func checkResult(_ check: BackupCheck) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(BackupCheckCopy.opens).font(HaliteType.titleSection).accessibilityAddTraits(.isHeader)
+                Text(BackupCheckCopy.detail(check)).font(HaliteType.body).foregroundStyle(colors.textMuted)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer()
+            if BackupCheckCopy.offersBackUp(check), let backUp {
+                Button { backUp() } label: { Text("Back up now").frame(maxWidth: .infinity) }
+                    .buttonStyle(.halite(.primary))
+                    .accessibilityIdentifier("check-back-up-now")
+            }
+            Button { done() } label: { Text("Done").frame(maxWidth: .infinity) }
+                .buttonStyle(.halite(BackupCheckCopy.offersBackUp(check) && backUp != nil ? .secondary : .primary))
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// After a merge: what it did, then [Done] to Accounts, where the new rows are highlighted.

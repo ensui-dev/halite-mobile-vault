@@ -271,6 +271,52 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(m.addLink(Data(github.utf8)), "This account is already in Halite Vault.")
     }
 
+    func testCheckBackupComparesWithoutChangingAnything() async throws {
+        let m = model()
+        await m.setup()
+        m.addLink(Data(github.utf8))
+        let file = try await m.backup(passphrase: Data("correct horse battery".utf8))
+        m.backupDone()
+
+        var c = try await { _ = try await m.readBackup(file: file, passphrase: Data("correct horse battery".utf8)); return try await m.checkRestored() }()
+        XCTAssertEqual(BackupCheckCopy.detail(c), "It has the account on this phone.")
+        XCTAssertFalse(BackupCheckCopy.offersBackUp(c))
+
+        m.addLink(Data(bank.utf8))
+        _ = try await m.readBackup(file: file, passphrase: Data("correct horse battery".utf8))
+        c = try await m.checkRestored()
+        XCTAssertEqual(c.inBackup, 1)
+        XCTAssertEqual(c.onPhone, 2)
+        XCTAssertEqual(BackupCheckCopy.detail(c), "1 account on this phone isn't in it.")
+        XCTAssertTrue(BackupCheckCopy.offersBackUp(c))
+        XCTAssertEqual(m.accounts.count, 2, "nothing on the phone changes")
+        XCTAssertEqual(m.backupNeed, .stale)
+
+        // The backup is forgotten after a check: merging now needs it read again.
+        do { _ = try await m.mergeRestored(); XCTFail("no backup left to merge") } catch {}
+
+        // A wrong passphrase twice gives the second-try hint, as in Restore.
+        m.backupFileChosen()
+        for _ in 0..<2 { _ = try? await m.readBackup(file: file, passphrase: Data("wrong passphrase!".utf8)) }
+        XCTAssertNotNil(m.restoreHint)
+    }
+
+    func testCheckSentences() {
+        func check(_ inBackup: UInt32, _ phone: UInt32, missing: Int) -> BackupCheck {
+            BackupCheck(inBackup: inBackup, onPhone: phone, missing: (0..<missing).map(UInt64.init))
+        }
+        XCTAssertEqual(BackupCheckCopy.detail(check(12, 12, missing: 0)), "It has all 12 accounts on this phone.")
+        XCTAssertEqual(BackupCheckCopy.detail(check(1, 1, missing: 0)), "It has the account on this phone.")
+        XCTAssertEqual(BackupCheckCopy.detail(check(9, 12, missing: 3)), "3 accounts on this phone aren't in it.")
+        XCTAssertEqual(BackupCheckCopy.detail(check(12, 0, missing: 0)), "It has 12 accounts. There are none on this phone to compare with.")
+        XCTAssertEqual(BackupCheckCopy.detail(check(1, 0, missing: 0)), "It has 1 account. There are none on this phone to compare with.")
+        XCTAssertEqual(BackupCheckCopy.detail(check(0, 0, missing: 0)), "This backup has no accounts.")
+        XCTAssertEqual(BackupCheckCopy.detail(check(0, 12, missing: 12)), "This backup has no accounts. The 12 accounts on this phone aren't in it.")
+        XCTAssertEqual(BackupCheckCopy.detail(check(0, 1, missing: 1)), "This backup has no accounts. The account on this phone isn't in it.")
+        XCTAssertFalse(BackupCheckCopy.offersBackUp(check(0, 0, missing: 0)))
+        XCTAssertTrue(BackupCheckCopy.offersBackUp(check(0, 2, missing: 2)), "an empty backup lacks the phone's accounts")
+    }
+
     func testMergedSentences() {
         XCTAssertEqual(Merged(added: 0, alreadyHere: 0).sentence, "This backup has no accounts.")
         XCTAssertEqual(Merged(added: 0, alreadyHere: 3).sentence, "All 3 accounts were already here.")

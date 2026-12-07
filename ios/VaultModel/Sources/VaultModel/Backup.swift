@@ -1,4 +1,5 @@
 import Foundation
+import HaliteCore
 
 /// The Back up screen's rules (vault.md §6), without UI, the same as on Android.
 public enum Backup {
@@ -16,14 +17,21 @@ public enum Backup {
         accounts == 1 ? "Restored 1 account." : "Restored \(accounts) accounts."
     }
 
+    /// Dates sit inside English sentences, so they're formatted in the app's language (English)
+    /// with the phone's region for the order (components.md): a Japanese phone gets
+    /// "December 7, 2026", not "2026年12月7日".
+    public static func textLocale(_ phone: Locale = .current) -> Locale {
+        Locale(languageCode: .english, languageRegion: phone.region)
+    }
+
     /// "halite-backup-2026-12-01.halb · 1 December 2026": the chosen file, by name and date.
-    public static func fileLine(name: String, date: Date?, locale: Locale = .current) -> String {
+    public static func fileLine(name: String, date: Date?, locale: Locale = textLocale()) -> String {
         guard let date else { return name }
         return "\(name) · \(dayLine(date, locale: locale))"
     }
 
-    /// "1 December 2026" (in the phone's language and order).
-    public static func dayLine(_ date: Date, locale: Locale = .current) -> String {
+    /// "1 December 2026" in the UK, "December 1, 2026" in the US.
+    public static func dayLine(_ date: Date, locale: Locale = textLocale()) -> String {
         date.formatted(Date.FormatStyle(locale: locale).day().month(.wide).year())
     }
 
@@ -131,4 +139,32 @@ public func backupFailure(_ reason: String) -> String {
         r = first.lowercased() + r.dropFirst()
     }
     return "Couldn't save the backup: \(r)."
+}
+
+/// Check backup file's result (vault.md §7a).
+public enum BackupCheckCopy {
+    public static let opens = "This backup opens with that passphrase."
+
+    /// "It has all 12 accounts on this phone." / "3 accounts on this phone aren't in it."
+    public static func detail(_ check: BackupCheck) -> String {
+        let missing = check.missing.count
+        let inBackup = Int(check.inBackup)
+        if inBackup == 0 {
+            switch Int(check.onPhone) {
+            case 0: return "This backup has no accounts."
+            case 1: return "This backup has no accounts. The account on this phone isn't in it."
+            case let n: return "This backup has no accounts. The \(n) accounts on this phone aren't in it."
+            }
+        }
+        switch (missing, Int(check.onPhone)) {
+        case (_, 0): return "It has \(inBackup == 1 ? "1 account" : "\(inBackup) accounts"). There are none on this phone to compare with."
+        case (0, 1): return "It has the account on this phone."
+        case (0, let n): return "It has all \(n) accounts on this phone."
+        case (1, _): return "1 account on this phone isn't in it."
+        default: return "\(missing) accounts on this phone aren't in it."
+        }
+    }
+
+    /// [Back up now] is offered when some accounts are missing.
+    public static func offersBackUp(_ check: BackupCheck) -> Bool { !check.missing.isEmpty }
 }
