@@ -11,9 +11,9 @@ final class AppStoreScreenshots: XCTestCase {
         ("Alder Pay", "sam.taylor@example.net", "alderpay.example", "TZUU67R7HQCR7GAQPHJG2YOUIY3R5DQP"),
         ("Birch Code", "samtaylor", "birchcode.example", "T2TSSEHAIKBAFKSVCRSMJ5DOEOJKUYOD"),
         ("Fernmail", "sam@example.net", "fernmail.example", "SSZUXTVRZ4TH7BHJ5EYEJJFNNLRYQIHA"),
-        ("Harbour Bank", "4471 2093", "harbourbank.example", "M6MH2VPWM7WOKGRHB3IAVXMXDNEA6TKH"),
-        ("Kestrel Cloud", "sam.taylor@example.org", "kestrelcloud.example", "VMI6UN3ZPQM2Y7XEXTZG2VUJRI32LBOI"),
-        ("Quill Notes", "sam@example.net", "quillnotes.example", "4SCKII2IU6SMF2T23UIDBVNTAKXD4D4H"),
+        ("Heronwick Energy", "4471 2093", "heronwickenergy.example", "M6MH2VPWM7WOKGRHB3IAVXMXDNEA6TKH"),
+        ("Kittiwake Drive", "sam.taylor@example.org", "kittiwakedrive.example", "VMI6UN3ZPQM2Y7XEXTZG2VUJRI32LBOI"),
+        ("Quayside Notes", "sam@example.net", "quaysidenotes.example", "4SCKII2IU6SMF2T23UIDBVNTAKXD4D4H"),
         ("Tidewater Games", "samt", "tidewatergames.example", "DBB2SFEIZ6AXPIJ56ZMNYNKTSGND2TYL"),
     ]
 
