@@ -168,6 +168,16 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Before you remove it, check that your backup file is up to date'")).firstMatch.exists,
                       "DM29: the persistent passcode note")
         snapshot("2c-settings")
+        // About: the version from the shared VERSION file and the core's, Copy in its menu.
+        let about = reach(app.descendants(matching: .any)["about-version"], in: app)
+        XCTAssertTrue(about.label.hasPrefix("Halite Vault ") && about.label.contains("Core "), about.label)
+        about.press(forDuration: 1)
+        app.buttons["Copy"].tap()
+        XCTAssertTrue(app.staticTexts["Copied"].waitForExistence(timeout: 2), "pattern 11, in place")
+        // Reading the text back here would stop on the system's paste prompt; AboutTests covers it.
+        XCTAssertTrue(UIPasteboard.general.hasStrings)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Core '")).firstMatch.waitForExistence(timeout: 4),
+                      "the core line is back after 2 s")
         reach(app.buttons["Licences"], in: app).tap()
         XCTAssertTrue(app.staticTexts["Rust libraries"].waitForExistence(timeout: 10) || app.staticTexts["RUST LIBRARIES"].exists,
                       "the core's crates, bundled at build time")

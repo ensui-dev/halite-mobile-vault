@@ -1,5 +1,6 @@
 import HaliteUI
 import SwiftUI
+import UIKit
 import UserNotifications
 import VaultModel
 
@@ -101,7 +102,7 @@ struct SettingsView: View {
                 .accessibilityElement(children: .combine)
             }
             Section {
-                LabeledContent("Version", value: Self.version)
+                AboutRow()
                 NavigationLink("Licences", value: SettingsRoute.licences)
             } header: {
                 Text("About")
@@ -166,12 +167,49 @@ struct SettingsView: View {
         .accessibilityValue(detail)
     }
 
-    /// "0.1.0 (1)", from the bundle.
-    static var version: String {
-        let info = Bundle.main.infoDictionary
-        let v = info?["CFBundleShortVersionString"] as? String ?? "?"
-        let b = info?["CFBundleVersion"] as? String ?? "?"
-        return "\(v) (\(b))"
+}
+
+/// About's information row (vault.md §8): "Halite Vault 0.2.0 (2)" over "Core 0.3.4". No tap
+/// action; the context menu's Copy copies both in one line, confirmed in place (pattern 11).
+private struct AboutRow: View {
+    private let about = About(info: Bundle.main.infoDictionary)
+    @Environment(\.haliteColors) private var colors
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(about.title)
+            // Pattern 11: "Copied" takes the supporting line's place for 2 s.
+            if copied {
+                HStack(spacing: 4) {
+                    HaliteIconView(.checkCircle, size: 16).accessibilityHidden(true)
+                    Text("Copied")
+                }
+                .font(HaliteType.detail)
+                .foregroundStyle(colors.textDefault)
+            } else {
+                Text(about.core).font(HaliteType.detail).foregroundStyle(colors.textMuted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("about-version")
+        .accessibilityAction(named: "Copy") { copy() }
+        .contextMenu { Button("Copy") { copy() } }
+        .sensoryFeedback(.selection, trigger: copied) { _, now in now }
+    }
+
+    private func copy() {
+        UIPasteboard.general.string = about.copyText
+        copied = true
+        var said = AttributedString("Copied")
+        said.accessibilitySpeechAnnouncementPriority = .low
+        AccessibilityNotification.Announcement(said).post()
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            copied = false
+        }
     }
 }
 

@@ -2,3 +2,12 @@
 // Config/Local.xcconfig (ignored by git), so it never lands in the repository:
 //   DEVELOPMENT_TEAM = <your team ID>
 #include? "Local.xcconfig"
+
+// The version and build number, shared with Android: MARKETING_VERSION and
+// CURRENT_PROJECT_VERSION, raised when Vault is tagged for a release. The AutoFill
+// extension includes this same file, so the two always match.
+#include "../../VERSION"
+
+// HALITE_CORE_VERSION, for Settings › About: written by scripts/fetch-core.sh from
+// CORE_VERSION.
+#include "../.core/Core.xcconfig"

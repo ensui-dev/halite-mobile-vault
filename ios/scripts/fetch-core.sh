@@ -17,6 +17,8 @@ VERSION=$(tr -d '[:space:]' < CORE_VERSION)
 OUT=.core
 rm -rf "$OUT"
 mkdir -p "$OUT"
+# Settings › About shows the core's version (Config/Base.xcconfig includes this).
+printf 'HALITE_CORE_VERSION = %s\n' "$VERSION" > "$OUT/Core.xcconfig"
 
 if [ -n "${HALITE_CORE_DIR:-}" ]; then
   # A local core: link it as is (its apple/ must already hold the built XCFramework). Nothing
@@ -24,6 +26,7 @@ if [ -n "${HALITE_CORE_DIR:-}" ]; then
   [ -d "$HALITE_CORE_DIR/apple/HaliteCoreFFI.xcframework" ] || { echo "run scripts/build-apple.sh in $HALITE_CORE_DIR first" >&2; exit 1; }
   ln -s "$(cd "$HALITE_CORE_DIR" && pwd)" "$OUT/src"
   cp "$HALITE_CORE_DIR/apple/build/licences-rust.json" "$OUT/licences-rust.json"
+  printf 'HALITE_CORE_VERSION = %s-local\n' "$VERSION" > "$OUT/Core.xcconfig"
   echo "core: local checkout $HALITE_CORE_DIR"
   exit 0
 fi

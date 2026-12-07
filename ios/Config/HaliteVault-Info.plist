@@ -3,6 +3,9 @@
 <!-- Merged with the generated Info.plist (GENERATE_INFOPLIST_FILE): only what build settings can't say. -->
 <plist version="1.0">
 <dict>
+	<!-- Settings › About's "Core 0.3.4" (Config/Base.xcconfig). -->
+	<key>HaliteCoreVersion</key>
+	<string>$(HALITE_CORE_VERSION)</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
