@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -31,10 +32,17 @@ import java.util.concurrent.Executors
 /**
  * The camera preview; each frame's brightness plane (Y) goes to [onFrame], which hands it
  * to the core (the setup link never leaves Rust). [onFrame] returns true when the scan is
- * over. Asks for the camera permission when shown; [onDenied] if refused.
+ * over. Asks for the camera permission when shown; [onDenied] if refused. The torch follows
+ * [torchOn]; [onHasTorch] says whether the camera has a flash once it's open.
  */
 @Composable
-fun QrScanner(onFrame: (ByteArray, Int, Int, Int) -> Boolean, onDenied: () -> Unit, modifier: Modifier = Modifier) {
+fun QrScanner(
+    onFrame: (ByteArray, Int, Int, Int) -> Boolean,
+    onDenied: () -> Unit,
+    modifier: Modifier = Modifier,
+    torchOn: Boolean = false,
+    onHasTorch: (Boolean) -> Unit = {},
+) {
     val context = LocalContext.current
     var granted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
@@ -47,6 +55,10 @@ fun QrScanner(onFrame: (ByteArray, Int, Int, Int) -> Boolean, onDenied: () -> Un
     if (!granted) return
 
     val owner = LocalLifecycleOwner.current
+    var camera by remember { mutableStateOf<Camera?>(null) }
+    LaunchedEffect(camera, torchOn) {
+        camera?.let { if (it.cameraInfo.hasFlashUnit()) it.cameraControl.enableTorch(torchOn) }
+    }
     val executor = remember { Executors.newSingleThreadExecutor() }
     var buffer = remember { ByteArray(0) }
     Box(modifier) {
@@ -80,7 +92,9 @@ fun QrScanner(onFrame: (ByteArray, Int, Int, Int) -> Boolean, onDenied: () -> Un
                         }
                     }
                     provider.unbindAll()
-                    provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                    val bound = provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                    camera = bound
+                    onHasTorch(bound.cameraInfo.hasFlashUnit())
                 }, ContextCompat.getMainExecutor(ctx))
                 view
             },
