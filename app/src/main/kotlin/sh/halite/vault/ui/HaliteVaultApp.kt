@@ -121,6 +121,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import sh.halite.core.CodeInfo
 import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.material3.TextField
@@ -1061,22 +1063,100 @@ private fun ScanScreen(vm: VaultHost, onDone: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditScreen(vm: VaultHost, account: AccountInfo, onDone: () -> Unit) {
+    val state by vm.model.state.collectAsState()
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val hideCodes = LocalAppPrefs.current.hideCodes
     var issuer by remember { mutableStateOf(account.issuer) }
     var name by remember { mutableStateOf(account.account) }
     // DM26: optional; shown in its Unicode form, stored by the core in ASCII.
     var website by remember { mutableStateOf(account.websiteDisplay) }
     var websiteError by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    // The core's sentence for the names ("The account name can't be empty."), under Account.
+    var nameError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
-    Scaffold(topBar = {
-        TopAppBar(
-            title = { ScreenTitle("Edit account") },
-            navigationIcon = { IconButton(onClick = onDone) { Icon(HaliteIcons.ArrowLeft, "Cancel") } },
-        )
-    }) { pad ->
-        Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var confirmLeave by remember { mutableStateOf(false) }
+    var copiedAt by remember { mutableStateOf(0) }
+    if (copiedAt > 0) {
+        LaunchedEffect(copiedAt) {
+            delay(COPIED_MS)
+            copiedAt = 0
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            vm.model.tick()
+            delay(1000)
+        }
+    }
+    val code = state.codes[account.id.toLong()]
+    // Pattern 12: leaving with changes asks first.
+    // Read when Back comes, not from the last composition.
+    val changed = { issuer != account.issuer || name != account.account || website.trim() != account.websiteDisplay }
+    val leave = { if (changed()) confirmLeave = true else onDone() }
+    BackHandler(onBack = leave)
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { ScreenTitle("Edit account") },
+                navigationIcon = { IconButton(onClick = leave) { Icon(HaliteIcons.ArrowLeft, "Back") } },
+            )
+        },
+        // Android: Save at the bottom (vault.md §5), the screen's one primary action.
+        bottomBar = {
+            Button(
+                onClick = {
+                    // The website first: if the core refuses it, nothing is saved yet.
+                    if (website.trim() != account.websiteDisplay) {
+                        websiteError = vm.model.setWebsite(account.id.toLong(), website)
+                        if (websiteError != null) return@Button
+                    }
+                    nameError = vm.model.edit(account.id.toLong(), issuer.trim(), name.trim())
+                    if (nameError == null) onDone()
+                },
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(16.dp),
+            ) { Text("Save") }
+        },
+    ) { pad ->
+        Column(
+            Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // The code, large (code.display), with [Copy code]; hidden like the list when Hide codes is on.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (hideCodes) "••• •••" else code?.display ?: "",
+                    style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f).semantics {
+                        contentDescription = if (hideCodes) "Code hidden" else "Code ${spelled(code?.digits ?: "")}"
+                    },
+                )
+                TextButton(onClick = {
+                    if (code != null) {
+                        copySensitive(context, code.digits)
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) // haptic.selection (D18)
+                        copiedAt += 1
+                    }
+                }) {
+                    // Pattern 11: confirmed in place for 2 s.
+                    Text(
+                        if (copiedAt > 0) "Copied" else "Copy code",
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+            }
             OutlinedTextField(issuer, { issuer = it }, label = { Text("Service") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(name, { name = it }, label = { Text("Account") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it; nameError = null },
+                label = { Text("Account") },
+                supportingText = nameError?.let { { Text(it) } },
+                isError = nameError != null,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
             // vault.md §5: after Account; the core's sentence under the field when it can't be one.
             OutlinedTextField(
                 value = website,
@@ -1088,26 +1168,23 @@ private fun EditScreen(vm: VaultHost, account: AccountInfo, onDone: () -> Unit) 
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth(),
             )
-            error?.let { StatusText(it) }
-            Button(onClick = {
-                // The website first: if the core refuses it, nothing is saved yet.
-                if (website.trim() != account.websiteDisplay) {
-                    websiteError = vm.model.setWebsite(account.id.toLong(), website)
-                    if (websiteError != null) return@Button
-                }
-                error = vm.model.edit(account.id.toLong(), issuer.trim(), name.trim())
-                if (error == null) onDone()
-            }, modifier = Modifier.fillMaxWidth()) { Text("Save") }
-            SecondaryButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete account") }
+            SecondaryButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete ${account.title}…") }
         }
     }
     if (confirmDelete) {
+        DeleteAccountDialog(account, onDismiss = { confirmDelete = false }) {
+            confirmDelete = false
+            nameError = vm.model.remove(account.id.toLong())
+            if (nameError == null) onDone()
+        }
+    }
+    if (confirmLeave) {
         AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { ScreenTitle("Delete ${account.title}?") },
-            text = { Text("Make sure you can still sign in to it another way: its codes are gone for good.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; error = vm.model.remove(account.id.toLong()); if (error == null) onDone() }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            onDismissRequest = { confirmLeave = false },
+            title = { ScreenTitle("Leave without saving?") },
+            text = { Text("Your changes to ${account.title} are lost.") },
+            confirmButton = { TextButton(onClick = { confirmLeave = false; onDone() }) { Text("Leave") } },
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Keep editing") } },
         )
     }
 }

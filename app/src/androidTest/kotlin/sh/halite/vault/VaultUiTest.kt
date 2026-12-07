@@ -257,7 +257,29 @@ class VaultUiTest {
         compose.onRoot().tryPerformAccessibilityChecks()
         compose.onNode(hasText("Edit") and hasClickAction()).performClick()
         waitFor("Edit account")
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        // vault.md §5: the code large with [Copy code], and Delete Forge… on the screen.
+        compose.onNodeWithText("Copy code").performClick()
+        waitFor("Copied")
+        compose.onNodeWithText("Delete Forge…").assertIsDisplayed()
+        compose.onRoot().tryPerformAccessibilityChecks()
+        // Pattern 12: Back with changes asks first; Keep editing stays, Leave drops them.
+        compose.onNodeWithText("Forge").performTextReplacement("Forge Ops")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor("Leave without saving?")
+        compose.onNodeWithText("Your changes to Forge are lost.").assertIsDisplayed()
+        compose.onNodeWithText("Keep editing").performClick()
+        compose.onNodeWithText("Edit account").assertIsDisplayed()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Leave").performClick()
+        waitForRow("Forge, ops@example.net")
+        // The core's sentence for an empty account name, under the field.
+        compose.onNodeWithContentDescription("Forge, ops@example.net, code", substring = true).performTouchInput { longClick() }
+        compose.onNodeWithText("Edit").performClick()
+        compose.onNodeWithText("ops@example.net").performTextReplacement("")
+        compose.onNodeWithText("Save").performClick()
+        waitFor("The account name can't be empty.")
+        compose.onNodeWithText("Account").performTextInput("ops@example.net")
+        compose.onNodeWithText("Save").performClick()
         waitForRow("Forge, ops@example.net")
 
         // Delete… asks first, naming the account; Cancel keeps it.
