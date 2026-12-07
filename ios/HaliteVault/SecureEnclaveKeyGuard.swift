@@ -10,7 +10,8 @@ import VaultModel
 ///
 /// D30 (new biometrics invalidate the key, as on Android): with the passcode allowed as an
 /// alternative, iOS would keep the key usable through the passcode after Face ID changes. So the
-/// biometry state is recorded when the key is made, and any change deletes the key: the person
+/// biometry state is recorded when the key is made (in the keychain, this device only, like
+/// the key), and any change deletes the key: the person
 /// restores from the backup. Removing the passcode deletes the key by itself
 /// (kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly).
 ///
@@ -18,7 +19,9 @@ import VaultModel
 /// only for development.
 final class SecureEnclaveKeyGuard: KeyGuard, @unchecked Sendable {
     private let tag = Data("sh.halite.vault.key".utf8)
-    private let biometryStateKey = "vault-key-biometry-state"
+    /// The keychain item holding the biometry state the key was made under: this device only,
+    /// like the key, so no device backup or restore carries it.
+    private let biometryStateAccount = "sh.halite.vault.key.biometry-state"
     private let algorithm = SecKeyAlgorithm.eciesEncryptionCofactorX963SHA256AESGCM
 
     func availability() -> Availability {
@@ -61,7 +64,7 @@ final class SecureEnclaveKeyGuard: KeyGuard, @unchecked Sendable {
         guard SecKeyCreateRandomKey(attributes as CFDictionary, &cfError) != nil else {
             throw cfError!.takeRetainedValue() as Error
         }
-        UserDefaults.standard.set(Self.biometryState(), forKey: biometryStateKey)
+        try saveBiometryState(Self.biometryState())
     }
 
     func deleteKey() {
@@ -69,7 +72,7 @@ final class SecureEnclaveKeyGuard: KeyGuard, @unchecked Sendable {
             kSecClass as String: kSecClassKey,
             kSecAttrApplicationTag as String: tag,
         ] as CFDictionary)
-        UserDefaults.standard.removeObject(forKey: biometryStateKey)
+        SecItemDelete(biometryStateQuery() as CFDictionary)
     }
 
     func wrap(_ dataKey: Data) throws -> Data {
@@ -83,7 +86,7 @@ final class SecureEnclaveKeyGuard: KeyGuard, @unchecked Sendable {
 
     func unwrap(_ wrapped: Data, reason: String) throws -> Data {
         // D30: Face ID or Touch ID changed since the key was made → the key is gone.
-        if UserDefaults.standard.data(forKey: biometryStateKey) != Self.biometryState() {
+        if loadBiometryState() != Self.biometryState() {
             deleteKey()
             throw KeyGuardError.invalidated
         }
@@ -113,6 +116,28 @@ final class SecureEnclaveKeyGuard: KeyGuard, @unchecked Sendable {
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess, let item else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
         return (item as! SecKey)
+    }
+
+    private func biometryStateQuery() -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: biometryStateAccount]
+    }
+
+    /// Saved with the key; none when the phone has no Face ID or Touch ID enrolled.
+    private func saveBiometryState(_ state: Data?) throws {
+        SecItemDelete(biometryStateQuery() as CFDictionary)
+        guard let state else { return }
+        var item = biometryStateQuery()
+        item[kSecValueData as String] = state
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
+        let status = SecItemAdd(item as CFDictionary, nil)
+        guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+    }
+
+    private func loadBiometryState() -> Data? {
+        var query = biometryStateQuery()
+        query[kSecReturnData as String] = true
+        var item: CFTypeRef?
+        return SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess ? item as? Data : nil
     }
 
     /// The enrolled faces or fingers as a hash (nil without biometrics); changes when they change.
