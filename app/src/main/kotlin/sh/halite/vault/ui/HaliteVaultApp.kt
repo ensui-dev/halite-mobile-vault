@@ -129,6 +129,7 @@ import sh.halite.core.CodeInfo
 import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.Layout
 import androidx.compose.material3.SnackbarHost
@@ -227,11 +228,15 @@ fun HaliteVaultApp(vm: VaultHost) {
 
 @Composable
 private fun Centred(content: @Composable () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().padding(32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) { content() }
+    // Centred while it fits; scrolls when it doesn't (200 % text, vault.md §10), so the buttons
+    // are never cut off.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) { content() }
+    }
 }
 
 @Composable
@@ -428,7 +433,7 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () ->
             navigationIcon = { IconButton(onClick = onCancel) { Icon(HaliteIcons.ArrowLeft, "Back") } },
         )
     }) { pad ->
-        Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             merged?.let { sentence ->
                 Text(sentence, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 // To Accounts, where what arrived is highlighted (pattern 14).
@@ -1000,7 +1005,7 @@ private fun AddScreen(vm: VaultHost, onScan: () -> Unit, onKey: () -> Unit, onDo
             navigationIcon = { IconButton(onClick = onDone) { Icon(HaliteIcons.ArrowLeft, "Back") } },
         )
     }) { pad ->
-        Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (hasCamera) Button(onClick = onScan, modifier = Modifier.fillMaxWidth()) { Text("Scan a QR code") }
             Text("Or paste the setup link (it starts with otpauth://) that the service shows next to its QR code.")
             OutlinedTextField(
@@ -1384,7 +1389,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
     outcome?.let { done ->
         BackHandler(onBack = onDone)
         Scaffold(topBar = { TopAppBar(title = { ScreenTitle("Back up your accounts") }) }) { pad ->
-            Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
                     Text(done.title, style = MaterialTheme.typography.titleMedium)
                     Text(done.detail)
@@ -1410,7 +1415,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
             navigationIcon = { if (!required) IconButton(onClick = onDone) { Icon(HaliteIcons.ArrowLeft, "Cancel") } },
         )
     }) { pad ->
-        Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // vault.md section 6, step 1: the explanation, and the first time why it's needed now.
             Text("Saves an encrypted copy of your accounts. Keep it somewhere other than this phone.")
             if (required) {
