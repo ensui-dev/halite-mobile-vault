@@ -61,6 +61,8 @@ public final class AppModel {
         self.reminders = reminders
         self.now = now
         phase = store.exists() ? .locked : .setup
+        // Known while locked too: the state is kept outside the vault.
+        planReminder()
     }
 
     // MARK: Codes
@@ -99,6 +101,7 @@ public final class AppModel {
                 r.notBackedUp = notBackedUp
                 reminders.save(r)
             }
+            planReminder()
         } catch {
             status = describe(error)
         }
@@ -213,6 +216,18 @@ public final class AppModel {
         let s = SendableStore(store)
         try? await Task.detached { try s.store.delete() }.value
         guardKey.deleteKey()
+        // Nothing left to back up: no reminder, no last backup. The switch and the one-time
+        // permission offer stay as they were.
+        var r = reminders.load()
+        r.lastBackupAt = nil
+        r.backedUp = []
+        r.changed = false
+        r.notBackedUp = 0
+        r.lastRemindedAt = nil
+        reminders.save(r)
+        lastBackupAt = nil
+        notBackedUp = 0
+        planReminder()
         phase = .setup
     }
 
@@ -372,7 +387,28 @@ public final class AppModel {
             var r = reminders.load()
             r.enabled = newValue
             reminders.save(r)
+            planReminder()
         }
+    }
+
+    /// The reminder to schedule now; nil = none. The app schedules it as a local notification,
+    /// since iOS gives no reliable background time to decide later. Locking keeps it.
+    public private(set) var reminderPlan: ReminderPlan?
+
+    /// The reminder was shown at `date` (seen among the delivered notifications): the next one is
+    /// a month later.
+    public func reminderShown(at date: Date) {
+        var r = reminders.load()
+        guard r.lastRemindedAt.map({ $0 < date }) ?? true else { return }
+        r.lastRemindedAt = date
+        reminders.save(r)
+        planReminder()
+    }
+
+    private func planReminder() {
+        let r = reminders.load()
+        let plan = r.next.map { ReminderPlan(date: $0, body: Backup.staleSentence(notBackedUp: r.notBackedUp)) }
+        if plan != reminderPlan { reminderPlan = plan }
     }
 
     /// Whether to offer reminders before the system's notification prompt: once, right after

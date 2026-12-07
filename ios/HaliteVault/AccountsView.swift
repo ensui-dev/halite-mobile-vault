@@ -17,6 +17,8 @@ struct AccountsView: View {
     /// Kept apart from `backupNeed`, which turns `.none` as soon as the file is saved, so the
     /// outcome stays on screen until the person leaves it.
     @State private var requiredBackup = false
+    /// vault.md §9: once, right after the first backup is saved, before the system's prompt.
+    @State private var offeringReminders = false
     @State private var editing: AccountInfo?
 
     var body: some View {
@@ -47,7 +49,18 @@ struct AccountsView: View {
             }
             .sheet(isPresented: $adding, onDismiss: checkRequiredBackup) { AddAccountView(model: model) }
             .sheet(isPresented: $backingUp) { BackupView(model: model, required: false) { backingUp = false } }
-            .fullScreenCover(isPresented: $requiredBackup) { BackupView(model: model, required: true) { requiredBackup = false } }
+            .fullScreenCover(isPresented: $requiredBackup, onDismiss: offerReminders) {
+                BackupView(model: model, required: true) { requiredBackup = false }
+            }
+            .alert("Get a reminder when accounts aren't in your backup?", isPresented: $offeringReminders) {
+                Button("Turn on reminders") {
+                    model.remindersOffered()
+                    Task { _ = await ReminderNotifications.request() }
+                }
+                Button("Not now", role: .cancel) { model.remindersOffered() }
+            } message: {
+                Text("Halite Vault reminds you at most once a month.")
+            }
             .onAppear(perform: checkRequiredBackup)
             .onChange(of: model.backupNeed) { checkRequiredBackup() }
             .navigationDestination(for: SettingsRoute.self) { route in
@@ -65,6 +78,16 @@ struct AccountsView: View {
                 model.tick()
                 try? await Task.sleep(for: .seconds(1))
             }
+        }
+    }
+
+    /// After the required backup: only if it was saved (not left by deleting the account), and
+    /// only while notifications were never asked about.
+    private func offerReminders() {
+        guard model.lastBackupAt != nil else { return }
+        Task {
+            let status = await ReminderNotifications.status()
+            if status == .notDetermined && model.shouldOfferReminders(granted: false) { offeringReminders = true }
         }
     }
 

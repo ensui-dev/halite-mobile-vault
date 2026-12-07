@@ -21,11 +21,27 @@ public struct ReminderState: Equatable, Codable, Sendable {
 
     static let month: TimeInterval = 30 * 24 * 60 * 60
 
+    /// When the next reminder may show: a month after the last backup and a month after the last
+    /// reminder, while there are changes to back up; nil = none. It doesn't depend on the time
+    /// now, so it changes only when the state does.
+    public var next: Date? {
+        guard enabled, changed, let last = lastBackupAt else { return nil }
+        return max(last.addingTimeInterval(Self.month), (lastRemindedAt ?? .distantPast).addingTimeInterval(Self.month))
+    }
+
     /// Whether a reminder is due at `now`: at most once a month, only for changes, only after a first backup.
     public func due(at now: Date) -> Bool {
         guard enabled, changed, let last = lastBackupAt else { return false }
         return now.timeIntervalSince(last) >= Self.month && now.timeIntervalSince(lastRemindedAt ?? .distantPast) >= Self.month
     }
+}
+
+/// The scheduled backup reminder (vault.md §9): when, and what it says.
+public struct ReminderPlan: Equatable, Sendable {
+    public static let title = "Back up Halite Vault"
+    public let date: Date
+    /// "2 accounts aren't in your backup yet." / "1 account isn't…" / "Recent changes aren't…"
+    public let body: String
 }
 
 public protocol ReminderStore: AnyObject {
