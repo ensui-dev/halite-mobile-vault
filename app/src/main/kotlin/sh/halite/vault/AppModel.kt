@@ -27,6 +27,8 @@ data class UiState(
     val next: Map<Long, CodeInfo> = emptyMap(),
     val query: String = "",
     val backupNeed: BackupNeed = BackupNeed.NONE,
+    /** Accounts added since the last backup (the banner's count). */
+    val notBackedUp: Int = 0,
     /** Accounts in the vault (the list may be filtered by the search). */
     val accountCount: Int = 0,
     /** The last lock was the 1-minute auto-lock (the lock screen says so). */
@@ -89,6 +91,7 @@ class AppModel(
         // What the locked-vault reminder check needs (DM9): no names, just whether and how many.
         val r = reminders.load()
         val notBackedUp = all.count { a -> a.id.toLong() !in r.backedUp }
+        _state.update { it.copy(notBackedUp = notBackedUp) }
         val changed = need != BackupNeed.NONE
         if (r.changed != changed || r.notBackedUp != notBackedUp) {
             reminders.save(r.copy(changed = changed, notBackedUp = notBackedUp))

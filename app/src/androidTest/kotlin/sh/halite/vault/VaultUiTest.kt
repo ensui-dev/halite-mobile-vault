@@ -170,7 +170,7 @@ class VaultUiTest {
         addButton().performClick() // the extended FAB
         compose.onNodeWithText("Setup link").performTextInput(forge)
         addButton().performClick()
-        waitFor("Some accounts aren't in your backup yet.")
+        waitFor("1 account isn't in your backup yet.")
 
         compose.onNodeWithText("Search accounts").performTextInput("forge")
         compose.waitUntil(5_000) { rows("GitHub, me@example.net").isEmpty() }
