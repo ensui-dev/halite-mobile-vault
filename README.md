@@ -23,3 +23,7 @@ when built locally: in halite-core-mobile, `scripts/build-android.sh --release`,
 `publishReleasePublicationToMavenLocal` for the two AARs and `:halite-licences-gradle:publishToMavenLocal`,
 and build this app with `-PcoreVersion=0.0.0-dev`.
 Needs the Android SDK (`ANDROID_HOME`) and a JDK.
+
+## AI usage
+
+Halite is built with AI assistance, and every change is reviewed by a person before it is merged. See [AI_USAGE.md](AI_USAGE.md).
