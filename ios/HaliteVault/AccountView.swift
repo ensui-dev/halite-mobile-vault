@@ -16,6 +16,8 @@ struct AccountView: View {
     @State private var error: String?
     @State private var confirmingDelete = false
     @State private var confirmingLeave = false
+    /// The screen is recorded or mirrored: the code doesn't show (pattern 10).
+    @Environment(\.isSceneCaptured) private var captured
 
     init(model: AppModel, account: AccountInfo) {
         self.model = model
@@ -31,7 +33,9 @@ struct AccountView: View {
             if let code = model.codes[account.id] {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(code.display).font(HaliteType.codeDisplay)
+                        Text(captured ? Masked.code(code.display) : code.display)
+                            .font(HaliteType.codeDisplay)
+                            .accessibilityLabel(captured ? "Code hidden" : code.digits.map(String.init).joined(separator: " "))
                         Button("Copy code") {
                             UIPasteboard.general.setItems(
                                 [[UTType.utf8PlainText.identifier: code.digits]],

@@ -207,6 +207,8 @@ struct AccountRow: View {
     let copied: Bool
     @Environment(\.haliteColors) private var colors
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The screen is recorded or mirrored: codes don't show (pattern 10).
+    @Environment(\.isSceneCaptured) private var captured
 
     var body: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
@@ -232,10 +234,10 @@ struct AccountRow: View {
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
             VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
-                Text(copied ? "Copied" : (code?.display ?? ""))
+                Text(copied ? "Copied" : (code.map { captured ? Masked.code($0.display) : $0.display } ?? ""))
                     .font(copied ? HaliteType.titleRow : HaliteType.codeRow)
                     .foregroundStyle(copied ? colors.success : colors.textDefault)
-                if let next, !copied {
+                if let next, !copied, !captured {
                     Text("Next: \(next.display)")
                         .font(HaliteType.detail.monospacedDigit())
                         .foregroundStyle(colors.textMuted)
@@ -248,11 +250,13 @@ struct AccountRow: View {
         .accessibilityLabel(spoken)
     }
 
-    /// "GitHub, you@example.net, code 1 2 3 4 5 6, changes in 12 seconds".
+    /// "GitHub, you@example.net, code 1 2 3 4 5 6, changes in 12 seconds"; hidden: "…, code hidden".
     private var spoken: String {
         var parts = [account.title]
         if !account.issuer.isEmpty { parts.append(account.account) }
-        if let code {
+        if captured {
+            parts.append("code hidden")
+        } else if let code {
             parts.append("code " + code.digits.map(String.init).joined(separator: " "))
             parts.append("changes in \(code.secondsLeft) seconds")
         }

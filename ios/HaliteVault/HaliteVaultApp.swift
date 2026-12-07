@@ -33,17 +33,38 @@ struct HaliteVaultApp: App {
     }
 }
 
-/// The screen for the vault's phase.
+/// The screen for the vault's phase, under the privacy cover while the app isn't active.
 struct RootView: View {
     let model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        switch model.phase {
-        case .setup: WelcomeView(model: model)
-        case .locked: LockedView(model: model)
-        case .keyLost: KeyLostView(model: model)
-        case .unlocked: AccountsView(model: model)
+        Group {
+            switch model.phase {
+            case .setup: WelcomeView(model: model)
+            case .locked: LockedView(model: model)
+            case .keyLost: KeyLostView(model: model)
+            case .unlocked: AccountsView(model: model)
+            }
         }
+        // Pattern 10: the app switcher's snapshot, Notification Centre and Control Centre see
+        // the cover, never the codes or a shown passphrase. The Locked screen has nothing to
+        // hide and stays visible behind the system's unlock prompt (which makes the app inactive).
+        .overlay { if scenePhase != .active && model.phase != .locked { PrivacyCover() } }
+    }
+}
+
+/// What shows over Halite Vault while it isn't the active app: the mark, no content.
+struct PrivacyCover: View {
+    @Environment(\.haliteColors) private var colors
+
+    var body: some View {
+        ZStack {
+            colors.surfacePage
+            HaliteIconView(.lock, size: 48).foregroundStyle(colors.accent)
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
     }
 }
 
