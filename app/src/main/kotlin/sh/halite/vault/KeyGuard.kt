@@ -21,6 +21,9 @@ enum class Availability { READY, NO_SCREEN_LOCK, UNAVAILABLE }
 /** The hardware key was invalidated (new biometrics): restore from the backup. */
 class KeyInvalidatedException : Exception("New fingerprints or faces were added to this phone, so Halite Vault's key no longer works.")
 
+/** The phone has no screen lock, so no key can be kept behind it. */
+class NoScreenLockException : Exception("Set a screen lock to use Halite Vault")
+
 /** There is no vault key in the Keystore. */
 class NoKeyException : Exception("Halite Vault's key is missing.")
 
