@@ -194,6 +194,32 @@ class VaultUiTest {
         compose.onRoot().tryPerformAccessibilityChecks()
     }
 
+    @Test fun at200PercentTextEveryButtonCanBeReachedAndTapped() {
+        // vault.md §10: at 200 % the screens scroll, so no button is cut off.
+        fontScale = 2f
+        // Welcome, then Restore: their buttons are reachable.
+        compose.onNodeWithText("Restore from backup file").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNode(hasText("Restore") and hasClickAction()).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Get started").performScrollTo().assertIsDisplayed()
+
+        // The first, required backup: Save to a file sits below the fold at 200 %.
+        setUpWithAnAccount()
+        waitFor("Back up your accounts")
+        compose.onNodeWithText("Passphrase").performTextInput("correct horse battery staple")
+        compose.onNodeWithText("Passphrase again").performScrollTo().performTextInput("correct horse battery staple")
+        compose.onNodeWithText("I've saved it").performScrollTo().performClick()
+        compose.onNodeWithText("Share…").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithText("Save to a file").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        // The tap reached the button: the system's file picker opens over the app. Back
+        // cancels it, and the backup screen is still there.
+        until { !compose.activity.hasWindowFocus() }
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        until { compose.activity.hasWindowFocus() }
+        waitFor("Back up your accounts")
+        fontScale = null
+    }
+
     @Test fun codesSearchEditLockAndUnlock() {
         setUpWithAnAccount()
         waitFor("Back up your accounts")
