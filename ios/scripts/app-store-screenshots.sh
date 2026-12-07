@@ -31,6 +31,9 @@ xcrun simctl status_bar "$D" override --time 9:41 --dataNetwork wifi --wifiMode 
   --cellularMode active --cellularBars 4 --operatorName "" --batteryState discharging --batteryLevel 100
 trap 'xcrun simctl status_bar "$D" clear' EXIT
 xcrun simctl uninstall "$D" sh.halite.vault 2>/dev/null || true
+# Something on the pasteboard, so Add account's paste button draws active, not greyed out (frame 3).
+# Plain words, not a setup link: nothing reads it.
+printf 'Halite Vault' | xcrun simctl pbcopy "$D"
 
 RESULT=build/app-store-screenshots.xcresult
 rm -rf "$RESULT" "$OUT" build/app-store-captures
