@@ -35,9 +35,15 @@ class AppPrefs(context: Context) {
         prefs.edit().putBoolean(HIDE_CODES, on).apply()
     }
 
+    /** The camera was refused at least once (a real refusal, not a dismissed dialog). */
+    var cameraRefused: Boolean
+        get() = prefs.getBoolean(CAMERA_REFUSED, false)
+        set(value) = prefs.edit().putBoolean(CAMERA_REFUSED, value).apply()
+
     private companion object {
         const val APPEARANCE = "appearance"
         const val HIDE_CODES = "hide-codes"
+        const val CAMERA_REFUSED = "camera-refused"
     }
 }
 
