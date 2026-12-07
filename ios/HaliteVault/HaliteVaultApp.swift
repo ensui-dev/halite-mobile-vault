@@ -51,6 +51,7 @@ struct RootView: View {
 struct WelcomeView: View {
     let model: AppModel
     @Environment(\.haliteColors) private var colors
+    @State private var restoring = false
 
     var body: some View {
         CenteredMessage(icon: .lock, title: "Your codes, on this phone",
@@ -60,10 +61,11 @@ struct WelcomeView: View {
             Button { Task { await model.setup() } } label: { Text("Get started").frame(maxWidth: .infinity) }
                 .buttonStyle(.halite(.primary))
                 .disabled(model.busy)
-            Button { } label: { Text("Restore from backup file").frame(maxWidth: .infinity) }
+            Button { restoring = true } label: { Text("Restore from backup file").frame(maxWidth: .infinity) }
                 .buttonStyle(.halite(.secondary))
                 .disabled(model.busy)
         }
+        .sheet(isPresented: $restoring) { RestoreView(model: model, merging: false) { restoring = false } }
     }
 }
 
@@ -88,16 +90,18 @@ struct KeyLostView: View {
     let model: AppModel
     @State private var confirmingStartOver = false
     @State private var typed = ""
+    @State private var restoring = false
 
     var body: some View {
         CenteredMessage(icon: .lock, title: "Restore your accounts",
                         text: "Face ID or Touch ID changed on this iPhone, or its passcode was removed, so the key that opens your accounts stopped working. Restore them from your backup file.",
                         detail: nil, status: nil) {
-            Button { } label: { Text("Restore from backup file").frame(maxWidth: .infinity) }
+            Button { restoring = true } label: { Text("Restore from backup file").frame(maxWidth: .infinity) }
                 .buttonStyle(.halite(.primary))
             Button { confirmingStartOver = true } label: { Text("Delete all accounts and start over…").frame(maxWidth: .infinity) }
                 .buttonStyle(.halite(.secondary))
         }
+        .sheet(isPresented: $restoring) { RestoreView(model: model, merging: false) { restoring = false } }
         .alert("Delete all accounts from this iPhone?", isPresented: $confirmingStartOver) {
             TextField("Type “delete”", text: $typed)
                 .textInputAutocapitalization(.never)

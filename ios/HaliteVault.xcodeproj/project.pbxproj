@@ -261,6 +261,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/HaliteVault-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Halite Vault";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Halite Vault uses the camera to scan two-factor QR codes. The images stay on this iPhone.";
@@ -284,6 +285,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/HaliteVault-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Halite Vault";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Halite Vault uses the camera to scan two-factor QR codes. The images stay on this iPhone.";

@@ -7,12 +7,14 @@ import XCTest
 final class VaultFlowUITests: XCTestCase {
     static let matchFace = "halite-ui-test: match face"
 
+
     /// Asks scripts/ui-test.sh to match the face at the system prompt.
     func matchFace() { UIPasteboard.general.string = Self.matchFace }
 
+
     /// A fresh install: set up, add an account by its setup key, save the required first backup,
     /// see the account, lock, unlock with Face ID.
-    func testSetUpAddAnAccountBackUpLockAndUnlock() {
+    func testA_SetUpAddAnAccountBackUpLockAndUnlock() {
         let app = XCUIApplication()
         app.launch()
 
@@ -86,6 +88,44 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Halite Vault is locked"].waitForExistence(timeout: 5))
         matchFace()
         XCTAssertTrue(app.staticTexts["GitHub"].waitForExistence(timeout: 30), "unlocked with Face ID, the account is back")
+    }
+
+    /// After the first test, scripts/ui-test.sh deletes the app; its backup stays in Files. A
+    /// fresh install restores it from Welcome: a wrong passphrase first, then the right one.
+    /// (The key-lost route can't be driven here: the simulator keeps the same biometry state
+    /// when Face ID is removed or enrolled again.)
+    func testB_RestoreOnAFreshInstall() {
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 5), "a fresh install starts at Welcome")
+        app.buttons["Restore from backup file"].tap()
+        app.buttons["Choose backup file"].tap()
+        let backupFile = app.cells.containing(NSPredicate(format: "label BEGINSWITH 'halite-backup-'")).firstMatch
+        if !backupFile.waitForExistence(timeout: 10) {
+            app.buttons["Browse"].firstMatch.tap()
+            if app.cells["On My iPhone"].waitForExistence(timeout: 5) { app.cells["On My iPhone"].tap() }
+        }
+        XCTAssertTrue(backupFile.waitForExistence(timeout: 10), "the saved backup is in Files")
+        snapshot("6-picker")
+        backupFile.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'halite-backup-' AND label CONTAINS ' · '")).firstMatch.waitForExistence(timeout: 5),
+                      "the chosen file by name and date")
+        let restorePass = app.secureTextFields["Passphrase"]
+        restorePass.tap()
+        restorePass.typeText("wrong passphrase")
+        app.buttons["Restore"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'passphrase'")).element(boundBy: 1).waitForExistence(timeout: 30),
+                      "a wrong passphrase is said")
+        snapshot("7-wrong-passphrase")
+        restorePass.tap()
+        restorePass.press(forDuration: 1.2)
+        if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }
+        restorePass.typeText(XCUIKeyboardKey.delete.rawValue)
+        restorePass.typeText("correct horse")
+        app.buttons["Restore"].tap()
+        XCTAssertTrue(app.staticTexts["Restored 1 account."].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["GitHub"].exists, "restored")
+        snapshot("8-restored")
     }
 
     private func snapshot(_ name: String) {

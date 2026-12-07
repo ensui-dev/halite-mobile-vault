@@ -73,6 +73,15 @@ final class BackupFormTests: XCTestCase {
         XCTAssertEqual(backupFailure("URL refused."), "Couldn't save the backup: URL refused.")
     }
 
+    func testRestoreSentences() {
+        XCTAssertEqual(Backup.restoredSentence(3), "Restored 3 accounts.")
+        XCTAssertEqual(Backup.restoredSentence(1), "Restored 1 account.")
+        let date = ISO8601DateFormatter().date(from: "2026-12-01T12:00:00Z")!
+        XCTAssertEqual(Backup.fileLine(name: "halite-backup-2026-12-01.halb", date: date, locale: Locale(identifier: "en_GB")),
+                       "halite-backup-2026-12-01.halb · 1 December 2026")
+        XCTAssertEqual(Backup.fileLine(name: "b.halb", date: nil), "b.halb")
+    }
+
     func testShareCopiesAreSwept() throws {
         let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("share-test-" + UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tmp) }

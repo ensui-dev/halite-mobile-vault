@@ -26,6 +26,9 @@ struct AccountsView: View {
     var body: some View {
         NavigationStack {
             List {
+                if let notice = model.notice {
+                    Section { noticeBanner(notice) }
+                }
                 if model.backupNeed == .stale {
                     Section { staleBanner }
                 }
@@ -83,6 +86,21 @@ struct AccountsView: View {
     /// The required backup starts once nothing else is on screen (the Add sheet has closed).
     private func checkRequiredBackup() {
         if model.backupNeed == .first && !adding && !backingUp { requiredBackup = true }
+    }
+
+    /// A one-off sentence ("Restored 3 accounts."): announced, then gone after a few seconds.
+    private func noticeBanner(_ text: String) -> some View {
+        HStack(spacing: 12) {
+            HaliteIconView(.checkCircle, size: 20).foregroundStyle(colors.success).accessibilityHidden(true)
+            Text(text).font(HaliteType.body).foregroundStyle(colors.successSubtleOn)
+            Spacer(minLength: 0)
+        }
+        .listRowBackground(colors.successSubtle)
+        .task(id: text) {
+            AccessibilityNotification.Announcement(text).post()
+            try? await Task.sleep(for: .seconds(4))
+            model.noticeShown()
+        }
     }
 
     /// Pattern 4, calm: changes that aren't in the backup yet.

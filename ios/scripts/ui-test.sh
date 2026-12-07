@@ -22,4 +22,10 @@ MARK="halite-ui-test: match face"
   done ) &
 MATCHER=$!
 trap 'kill $MATCHER 2>/dev/null' EXIT
-xcodebuild test -project HaliteVault.xcodeproj -scheme HaliteVault -destination "id=$D" -derivedDataPath build/dd
+# The second test restores on a fresh install the backup the first one saved to Files, so the
+# app is deleted between them (Files keeps the backup).
+X=(-project HaliteVault.xcodeproj -scheme HaliteVault -destination "id=$D" -derivedDataPath build/dd)
+xcodebuild build-for-testing "${X[@]}"
+xcodebuild test-without-building "${X[@]}" -only-testing:HaliteVaultUITests/VaultFlowUITests/testA_SetUpAddAnAccountBackUpLockAndUnlock
+xcrun simctl uninstall "$D" sh.halite.vault
+xcodebuild test-without-building "${X[@]}" -only-testing:HaliteVaultUITests/VaultFlowUITests/testB_RestoreOnAFreshInstall

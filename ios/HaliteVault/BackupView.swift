@@ -40,7 +40,7 @@ struct BackupView: View {
         .interactiveDismissDisabled(required || working)
         // A copy left by a share sheet the app was killed under.
         .onAppear { ShareFolder.sweep() }
-        .fileExporter(isPresented: $exporting, document: document, contentType: .data, defaultFilename: name) { result in
+        .fileExporter(isPresented: $exporting, document: document, contentType: .haliteBackup, defaultFilename: name) { result in
             document = nil
             switch result {
             case .success(let url):
@@ -209,7 +209,7 @@ struct BackupView: View {
 
 /// The encrypted backup, for the system's save panel.
 struct BackupDocument: FileDocument {
-    static let readableContentTypes: [UTType] = [.data]
+    static let readableContentTypes: [UTType] = [.haliteBackup]
     let data: Data
 
     init(data: Data) { self.data = data }
