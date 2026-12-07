@@ -9,7 +9,7 @@ final class SwipeTintTests: XCTestCase {
     private func contrast(_ a: Color, _ b: Color) -> Double {
         func lum(_ c: Color) -> Double {
             let r = c.resolve(in: EnvironmentValues())
-            return 0.2126 * Double(r.red) + 0.7152 * Double(r.green) + 0.0722 * Double(r.blue)
+            return 0.2126 * Double(r.linearRed) + 0.7152 * Double(r.linearGreen) + 0.0722 * Double(r.linearBlue)
         }
         let (x, y) = (lum(a), lum(b))
         return (max(x, y) + 0.05) / (min(x, y) + 0.05)
@@ -21,6 +21,12 @@ final class SwipeTintTests: XCTestCase {
             let colors = HaliteColors.of(.vault, mode)
             XCTAssertGreaterThanOrEqual(contrast(.white, SwipeTint.primary.color(colors, dark: dark)), 4.5, "\(mode)")
         }
+    }
+
+    func testTheRatiosDesignMeasured() {
+        let light = HaliteColors.of(.vault, .light), dark = HaliteColors.of(.vault, .dark)
+        XCTAssertEqual(contrast(.white, SwipeTint.primary.color(light, dark: false)), 13.51, accuracy: 0.05)
+        XCTAssertEqual(contrast(.white, SwipeTint.primary.color(dark, dark: true)), 13.63, accuracy: 0.05)
     }
 
     func testTheOldFillFailedInDark() {
