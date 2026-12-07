@@ -7,6 +7,7 @@ struct AddAccountView: View {
     let model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.haliteColors) private var colors
+    @Environment(\.haliteMode) private var mode
     @State private var link = ""
     @State private var linkError: String?
 
@@ -24,6 +25,10 @@ struct AddAccountView: View {
                             Task { @MainActor in add(s) }
                         }
                         .labelStyle(.iconOnly)
+                        // System-drawn, so HaliteButtonStyle can't apply. It stays filled with the
+                        // tint and labels in white whatever its button style, so it takes the swipe
+                        // rule's tint, white-safe in every mode (pattern 1).
+                        .tint(colors.swipeTint(.primary, dark: mode.isDark))
                     }
                     if let linkError {
                         Text(linkError).font(HaliteType.detail).foregroundStyle(colors.danger)
