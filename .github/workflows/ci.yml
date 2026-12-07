@@ -23,6 +23,19 @@ jobs:
           persist-credentials: false
       - name: Android platform 36
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" > /dev/null
+      # Gradle's downloads, kept between runs. Without them every run fetched every plugin and
+      # library again, and now and then the Compose compiler plugin failed to resolve (a
+      # transient miss upstream; a re-run passed). Fixed versions resolve from this cache
+      # without asking the network. GitHub's own cache: a pull request's run reads main's
+      # entries and writes only its own.
+      - name: Gradle caches
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', '**/*.gradle.kts', 'gradle.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
       - name: Unit tests, lint, and the debug and release builds
         env:
           # The core's AARs and its Gradle plugin come from halite-core-mobile's GitHub Packages
