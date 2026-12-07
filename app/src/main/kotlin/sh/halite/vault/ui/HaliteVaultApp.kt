@@ -428,7 +428,7 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () ->
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             file = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            error = if (file == null) "That file couldn't be read." else null
+            error = if (file == null) "That file couldn't be read. Try choosing it again." else null
             chosen = if (file == null) null else chosenFile(context, uri)
             hint.fileChosen()
             showHint = false
@@ -450,7 +450,7 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () ->
             }
             Text(
                 if (merging) "Choose a backup file, then enter its passphrase. Accounts already on this phone aren't added twice."
-                else "Choose your backup file, then type its passphrase.",
+                else "Choose your backup file, then enter its passphrase.",
             )
             // Step 1: the system picker (suite D33); the chosen file's name and date under it.
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -999,6 +999,7 @@ private fun AccountRow(
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("Copy code") }, onClick = { menu = false; actions.copy() })
             if (hidden) DropdownMenuItem(text = { Text("Show code") }, onClick = { menu = false; actions.show() })
+            else if (hideCodes) DropdownMenuItem(text = { Text("Hide code") }, onClick = { menu = false; actions.hide() })
             DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; actions.edit() })
             DropdownMenuItem(text = { Text("Delete…", color = Halite.colors.danger) }, onClick = { menu = false; actions.delete() })
         }
@@ -1680,7 +1681,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
                 // Vault entries are deleted, and the button names the service (glossary, D11).
                 val only = state.accounts.singleOrNull()
                 TextButton(onClick = { confirmDelete = true }, enabled = !working, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (only != null) "Delete ${only.title} instead" else "Delete these accounts instead")
+                    Text(if (only != null) "Delete ${only.title} instead" else "Delete these ${state.accounts.size} accounts instead")
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -1697,14 +1698,20 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
         val only = state.accounts.singleOrNull()
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { ScreenTitle(if (only != null) "Delete ${only.title} (${only.account})?" else "Delete these accounts?") },
-            text = { Text("You'll need the service's setup link or QR code again to add it back.") },
+            title = { ScreenTitle(if (only != null) "Delete ${only.title} (${only.account})?" else "Delete these ${state.accounts.size} accounts?") },
+            text = {
+                Text(
+                    if (only != null) "You'll need the service's setup link or QR code again to add it back."
+                    else "${sh.halite.vault.serviceList(state.accounts.map { it.title })}. " +
+                        "You'll need each service's setup link or QR code again to add them back.",
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
                     error = vm.model.deleteUnbackedUp()
                     if (error == null) onDone()
-                }) { Text(if (only != null) "Delete ${only.title}" else "Delete accounts", color = Halite.colors.danger) }
+                }) { Text(if (only != null) "Delete ${only.title}" else "Delete ${state.accounts.size} accounts", color = Halite.colors.danger) }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
@@ -1744,7 +1751,7 @@ private fun CheckBackupScreen(vm: VaultHost, onBackup: () -> Unit, onDone: () ->
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             file = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            error = if (file == null) "That file couldn't be read." else null
+            error = if (file == null) "That file couldn't be read. Try choosing it again." else null
             chosen = if (file == null) null else chosenFile(context, uri)
             hint.fileChosen()
             showHint = false
