@@ -107,7 +107,7 @@ class VaultUiTest {
     private fun waitForRow(label: String) = until { rows(label).isNotEmpty() }
 
     private fun setUpWithAnAccount() {
-        compose.onNodeWithText("Set up Halite Vault").performClick()
+        compose.onNodeWithText("Get started").performClick()
         waitFor("No accounts yet")
         // One primary action on the empty screen (DM15): its own buttons, no "Add account" FAB.
         assertEquals(0, compose.onAllNodesWithText("Add account").fetchSemanticsNodes().size)
