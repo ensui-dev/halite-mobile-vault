@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -69,7 +70,9 @@ class VaultUiTest {
 
     private class SoftwareGuard : KeyGuard {
         var key: SecretKey? = null
-        override fun availability() = Availability.READY
+        /** Stands in for the phone's screen lock (none: pattern 17's no-screen-lock state). */
+        @Volatile var screenLock = Availability.READY
+        override fun availability() = screenLock
         override fun keyExists() = key != null
         override fun createKey() {
             key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
@@ -108,6 +111,8 @@ class VaultUiTest {
     private var fontScale by androidx.compose.runtime.mutableStateOf<Float?>(null)
     private var direction by androidx.compose.runtime.mutableStateOf(androidx.compose.ui.unit.LayoutDirection.Ltr)
     private val guard = SoftwareGuard()
+    /** The person dismisses the system prompt (the locked screen then waits for [Unlock]). */
+    @Volatile private var dismissPrompt = false
 
     @Before fun start() {
         // The Add screen opens the scanner on a phone with a camera; the permission dialog
@@ -117,7 +122,7 @@ class VaultUiTest {
         // Display settings persist on the phone: every test starts with codes shown.
         sh.halite.vault.ui.AppPrefs(InstrumentationRegistry.getInstrumentation().targetContext).changeHideCodes(false)
         val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.resolve("ui-test-${System.nanoTime()}")
-        val model = AppModel(CoreStore(dir.resolve("vault").path), guard, { cipher, _, _, _ -> cipher }, Dispatchers.IO)
+        val model = AppModel(CoreStore(dir.resolve("vault").path), guard, { cipher, _, _, _ -> if (dismissPrompt) throw sh.halite.vault.CancelledException() else cipher }, Dispatchers.IO)
         host = TestHost(model)
         compose.enableAccessibilityChecks()
         compose.setContent {
@@ -161,6 +166,37 @@ class VaultUiTest {
 
     /** The "Add account" button (the Add screen's title says it too). */
     private fun addButton() = compose.onAllNodes(hasText("Add account") and hasClickAction()).onFirst()
+
+    @Test fun theFullScreenStatesShowTheAppsMark() {
+        // Pattern 17: the app's mark at the top of Welcome, No screen lock, Locked and Key lost.
+        fun markShown() = compose.onNodeWithTag("app-mark", useUnmergedTree = true).assertIsDisplayed()
+        waitFor("Your codes, on this phone")
+        markShown()
+        compose.onRoot().tryPerformAccessibilityChecks()
+
+        guard.screenLock = Availability.NO_SCREEN_LOCK
+        compose.onNodeWithText("Get started").performClick()
+        waitFor("Set a screen lock to use Halite Vault")
+        markShown()
+        guard.screenLock = Availability.READY
+        compose.runOnIdle { host.model.recheckScreenLock() }
+        waitFor("Get started")
+
+        setUpWithAnAccount()
+        waitFor("Back up your accounts")
+        dismissPrompt = true
+        compose.runOnIdle { host.model.lock() }
+        waitFor("Halite Vault is locked")
+        markShown()
+        compose.onRoot().tryPerformAccessibilityChecks()
+
+        // The key gone (the screen lock was removed): the unlock finds it missing.
+        dismissPrompt = false
+        guard.deleteKey()
+        compose.onNodeWithText("Unlock").performClick()
+        waitFor("Halite Vault can't open your accounts")
+        markShown()
+    }
 
     @Test fun theFirstAccountRequiresABackup() {
         setUpWithAnAccount()
