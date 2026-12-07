@@ -182,6 +182,13 @@ class VaultUiTest {
         waitForRow("GitHub, me@example.net")
         waitForRow("Forge, ops@example.net")
 
+        // Tapping a row copies its code; the row says so for 2 s, then shows its account again.
+        compose.onNodeWithContentDescription("Forge, ops@example.net, code", substring = true).performClick()
+        // (The row's text is inside its one sentence; the announcement is what's in the tree.)
+        until { compose.onAllNodesWithContentDescription("Copied").fetchSemanticsNodes().isNotEmpty() }
+        compose.onRoot().tryPerformAccessibilityChecks()
+        until { compose.onAllNodesWithContentDescription("Copied").fetchSemanticsNodes().isEmpty() }
+
         compose.onNodeWithText("Edit").performClick()
         compose.onNodeWithContentDescription("Edit GitHub, me@example.net").performClick()
         compose.onNodeWithText("GitHub").performTextReplacement("GitHub Work")
