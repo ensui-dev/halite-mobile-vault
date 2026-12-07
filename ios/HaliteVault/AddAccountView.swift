@@ -118,8 +118,14 @@ struct EnterKeyView: View {
                     .font(HaliteType.mono)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
+                    .onChange(of: key) { error = nil }
             } footer: {
-                Text("Spaces don't matter.")
+                // The hint, which an error replaces while it's shown (§4, pattern 4).
+                if let error {
+                    Text(error).foregroundStyle(colors.danger)
+                } else {
+                    Text("Spaces don't matter.")
+                }
             }
             Section {
                 DisclosureGroup(isExpanded: $moreOptions) {
@@ -139,14 +145,9 @@ struct EnterKeyView: View {
                     }
                     .pickerStyle(.segmented)
                 } label: {
-                    VStack(alignment: .leading) {
-                        Text("More options")
-                        Text(options.summary).font(HaliteType.detail).foregroundStyle(colors.textMuted)
-                    }
+                    // One line (§4): "More options · 6 digits, every 30 s, SHA-1".
+                    Text("More options \(Text("· \(options.summary)").foregroundStyle(colors.textMuted))")
                 }
-            }
-            if let error {
-                Section { Text(error).foregroundStyle(colors.danger) }
             }
         }
         .navigationTitle("Enter a setup key")

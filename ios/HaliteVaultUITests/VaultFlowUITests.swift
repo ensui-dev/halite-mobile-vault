@@ -352,6 +352,10 @@ final class VaultFlowUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Back up your accounts"].waitForExistence(timeout: 5), "[Back up now] opens Back up")
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        // §8: Back up now carries the banner's sentence while changes aren't backed up.
+        let backUpNow = reach(app.buttons["Back up now"], in: app)
+        XCTAssertTrue((backUpNow.value as? String)?.hasSuffix(", 1 account isn't in your backup yet.") == true,
+                      String(describing: backUpNow.value))
 
         // The row's menu: Delete… (last) and §5's confirmation.
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -370,8 +374,11 @@ final class VaultFlowUITests: XCTestCase {
         // Delete all accounts and start over (DM14): typing "delete" turns the button on.
         // The last row, below the passcode note: scrolled to, as a person would.
         reach(app.buttons["Delete all accounts and start over…"], in: app).tap()
-        XCTAssertTrue(app.alerts["Delete your account from this iPhone?"].waitForExistence(timeout: 5))
-        let delete = app.alerts.buttons["Delete all accounts"]
+        // One account left: the alert names it (§8).
+        let deleteAll = app.alerts["Delete GitHub (me@example.net) from this iPhone?"]
+        XCTAssertTrue(deleteAll.waitForExistence(timeout: 5))
+        XCTAssertTrue(deleteAll.staticTexts["Only a backup file can bring it back. Type “delete” to confirm."].exists)
+        let delete = app.alerts.buttons["Delete account"]
         XCTAssertFalse(delete.isEnabled)
         app.alerts.textFields.firstMatch.typeText("delete")
         XCTAssertTrue(delete.isEnabled)

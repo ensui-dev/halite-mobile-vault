@@ -69,7 +69,7 @@ struct RestoreView: View {
             }
             Section {
                 Button { picking = true } label: {
-                    Text("Choose backup file").frame(maxWidth: .infinity)
+                    Text(file == nil ? "Choose backup file" : "Choose another file").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.halite(file == nil ? .primary : .secondary))
                 .disabled(working)
@@ -142,7 +142,10 @@ struct RestoreView: View {
                 } else if merging {
                     let m = try await model.mergeRestored()
                     merged = m.sentence
-                    AccessibilityNotification.Announcement(m.sentence).post()
+                    // Politely, after anything already being read (§7).
+                    var said = AttributedString(m.sentence)
+                    said.accessibilitySpeechAnnouncementPriority = .low
+                    AccessibilityNotification.Announcement(said).post()
                 } else {
                     // Opens the vault: the screen gives way to Accounts. A failure is in status.
                     tried = true
