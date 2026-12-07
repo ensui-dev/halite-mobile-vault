@@ -108,6 +108,9 @@ struct AccountsList: View {
     /// Settings → Hide codes: codes show only when asked, one at a time for 10 s.
     @AppStorage("hide-codes") private var hideCodes = false
     @State private var reveal = Reveal()
+    /// Delete… from a row's menu: §5's confirmation.
+    @State private var deleting: AccountInfo?
+    @State private var deleteError: String?
     @Environment(\.haliteColors) private var colors
     /// The screen is recorded or mirrored: no code shows, and none can be shown (pattern 10).
     @Environment(\.isSceneCaptured) private var captured
@@ -137,7 +140,16 @@ struct AccountsList: View {
         }
         .listStyle(.plain)
         .overlay { emptyState }
+        .deleteAccountAlert(deleting, isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), model: model) { e in
+            deleteError = e
+        }
+        // The core's sentence, as it is.
+        .alert(deleteError ?? "", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
         .sensoryFeedback(.selection, trigger: copied)
+        // Leaving the screen hides a shown code (vault.md §3).
+        .onDisappear { reveal.hide() }
     }
 
     /// A one-off sentence ("Restored 3 accounts."): announced, then gone after a few seconds.
@@ -209,8 +221,11 @@ struct AccountsList: View {
         // The list redraws every second with the codes, so a shown code hides again on time.
         let hidden = hideCodes && !reveal.isShown(account.id, at: Date())
         let canShow = hidden && !captured
+        let canHide = hideCodes && !hidden
         return AccountRow(account: account, code: code, next: next, mainPeriod: mainPeriod, copied: copied == account.id,
-                          hidden: hidden, onShow: canShow ? { reveal.show(account.id, at: Date()) } : nil)
+                          hidden: hidden, reveal: hideCodes && !captured ? { show in
+                              if show { reveal.show(account.id, at: Date()) } else { reveal.hide() }
+                          } : nil)
             .contentShape(Rectangle())
             .onTapGesture { copy(account) }
             .contextMenu {
@@ -219,6 +234,7 @@ struct AccountsList: View {
                     Button("Show code", systemImage: "eye") { reveal.show(account.id, at: Date()) }
                 }
                 Button("Edit", systemImage: "pencil") { editing = account }
+                Button("Delete…", systemImage: "trash", role: .destructive) { deleting = account }
             }
             .swipeActions(edge: .trailing) {
                 Button { editing = account } label: {
@@ -231,8 +247,12 @@ struct AccountsList: View {
                 if canShow {
                     Button("Show code") { reveal.show(account.id, at: Date()) }
                 }
+                if canHide {
+                    Button("Hide code") { reveal.hide() }
+                }
             }
             .accessibilityAction(named: "Edit") { editing = account }
+            .accessibilityAction(named: "Delete…") { deleting = account }
             .listRowBackground(model.highlighted.contains(account.id) ? colors.accentSubtle : Color.clear)
             .animation(.easeOut(duration: 2), value: model.highlighted)
             .task(id: model.highlighted) {
@@ -274,12 +294,40 @@ struct CountdownHeader: View {
             Text("Codes change in \(left) s")
                 .font(HaliteType.detail.monospacedDigit())
                 .foregroundStyle(ending ? colors.warning : colors.textMuted)
+                .accessibilityLabel("Codes change in \(left) seconds")
             ProgressView(value: Double(left), total: Double(period))
                 .tint(ending ? colors.warning : colors.accent)
                 .accessibilityHidden(true)
         }
         .textCase(nil)
         .padding(.vertical, 4)
+        // vault.md §10: never each second; once, at 5 s left, politely.
+        .onChange(of: left) { _, now in
+            guard now == nextCodeSeconds else { return }
+            var said = AttributedString("Codes change in \(now) seconds")
+            said.accessibilitySpeechAnnouncementPriority = .low
+            AccessibilityNotification.Announcement(said).post()
+        }
+    }
+}
+
+/// Hide codes' button (vault.md §3, §5): `eye`, "Show code for GitHub" (10 s); while shown,
+/// `eye-slash`, "Hide code for GitHub", which hides it early.
+struct RevealButton: View {
+    let title: String
+    let shown: Bool
+    var size: CGFloat = 22
+    let reveal: (Bool) -> Void
+    @Environment(\.haliteColors) private var colors
+
+    var body: some View {
+        Button { reveal(!shown) } label: {
+            HaliteIconView(shown ? .eyeSlash : .eye, size: size).foregroundStyle(colors.actionPrimary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(shown ? "Hide code for \(title)" : "Show code for \(title)")
     }
 }
 
@@ -292,8 +340,9 @@ struct AccountRow: View {
     let copied: Bool
     /// Hide codes is on and this code isn't being shown.
     let hidden: Bool
-    /// [Show] for 10 s; nil when the code can't be shown (not hidden, or the screen is recorded).
-    let onShow: (() -> Void)?
+    /// Hide codes' [Show] (true, for 10 s) and [Hide] (false, early); nil when Hide codes is off
+    /// or the screen is recorded.
+    let reveal: ((Bool) -> Void)?
     @Environment(\.haliteColors) private var colors
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The screen is recorded or mirrored: codes don't show (pattern 10).
@@ -337,14 +386,8 @@ struct AccountRow: View {
                     Text(code.map { masked ? Masked.code($0.display) : $0.display } ?? "")
                         .font(HaliteType.codeRow)
                         .foregroundStyle(colors.textDefault)
-                    if let onShow {
-                        Button(action: onShow) {
-                            HaliteIconView(.eye, size: 22).foregroundStyle(colors.actionPrimary)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Show code")
+                    if let reveal {
+                        RevealButton(title: account.title, shown: !hidden, size: 22, reveal: reveal)
                     }
                 }
                 if let next, !masked {
