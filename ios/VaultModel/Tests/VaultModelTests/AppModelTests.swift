@@ -328,6 +328,20 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(BackupCheckCopy.offersBackUp(check(0, 2, missing: 2)), "an empty backup lacks the phone's accounts")
     }
 
+    func testWebsiteIsShortenedOrRefusedWithTheCoresSentence() async {
+        let m = model()
+        await m.setup()
+        m.addLink(Data(github.utf8))
+        let id = m.accounts[0].id
+        XCTAssertNil(m.setWebsite(id: id, website: " https://github.com/login "))
+        XCTAssertEqual(m.accounts[0].websiteDisplay, "github.com")
+        let refused = m.setWebsite(id: id, website: "not a website")
+        XCTAssertNotNil(refused)
+        XCTAssertEqual(m.accounts[0].websiteDisplay, "github.com", "nothing changed")
+        XCTAssertNil(m.setWebsite(id: id, website: ""))
+        XCTAssertEqual(m.accounts[0].websiteDisplay, "", "empty clears it")
+    }
+
     func testMergedSentences() {
         XCTAssertEqual(Merged(added: 0, alreadyHere: 0).sentence, "This backup has no accounts.")
         XCTAssertEqual(Merged(added: 0, alreadyHere: 3).sentence, "All 3 accounts were already here.")

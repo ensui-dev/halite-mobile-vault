@@ -282,6 +282,12 @@ public final class AppModel {
         attempt { try vault?.edit(id: id, issuer: issuer, account: account) }
     }
 
+    /// An account's Website (vault.md §5, DM26): the core shortens a pasted address to the
+    /// website and refuses what can't be one. Returns the core's sentence to show, or nil.
+    public func setWebsite(id: UInt64, website: String) -> String? {
+        attempt { try vault?.setWebsite(id: id, website: website.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    }
+
     public func remove(id: UInt64) -> String? {
         attempt { try vault?.remove(id: id) }
     }

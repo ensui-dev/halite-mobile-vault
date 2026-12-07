@@ -13,6 +13,9 @@ struct AccountView: View {
     @Environment(\.haliteColors) private var colors
     @State private var service: String
     @State private var name: String
+    /// DM26: optional; shown in its Unicode form, stored by the core in ASCII.
+    @State private var website: String
+    @State private var websiteError: String?
     @State private var error: String?
     @State private var confirmingDelete = false
     @State private var confirmingLeave = false
@@ -29,9 +32,11 @@ struct AccountView: View {
         self.account = account
         _service = State(initialValue: account.issuer)
         _name = State(initialValue: account.account)
+        _website = State(initialValue: account.websiteDisplay)
     }
 
-    private var changed: Bool { service != account.issuer || name != account.account }
+    private var websiteChanged: Bool { website.trimmingCharacters(in: .whitespacesAndNewlines) != account.websiteDisplay }
+    private var changed: Bool { service != account.issuer || name != account.account || websiteChanged }
 
     var body: some View {
         Form {
@@ -83,6 +88,20 @@ struct AccountView: View {
                     Text(error).font(HaliteType.detail).foregroundStyle(colors.danger)
                 }
             }
+            // vault.md §5: after Account; the core's sentence under the field when it can't be one.
+            Section {
+                TextField("Website", text: $website)
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onChange(of: website) { websiteError = nil }
+                if let websiteError {
+                    Text(websiteError).font(HaliteType.detail).foregroundStyle(colors.danger)
+                }
+            } footer: {
+                Text("Halite Vault suggests this account's codes on this website, for example github.com.")
+            }
             Section {
                 Button("Delete \(account.title)…", role: .destructive) { confirmingDelete = true }
             }
@@ -113,6 +132,11 @@ struct AccountView: View {
     }
 
     private func save() {
+        // The website first: if the core refuses it, nothing is saved yet.
+        if websiteChanged, let e = model.setWebsite(id: account.id, website: website) {
+            websiteError = e
+            return
+        }
         if let e = model.edit(id: account.id, issuer: service, account: name) {
             error = e
         } else {

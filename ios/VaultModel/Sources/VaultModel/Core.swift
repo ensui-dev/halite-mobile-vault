@@ -29,6 +29,8 @@ public protocol OpenVault: AnyObject {
     /// A camera frame's brightness plane: a setup code found and added, another QR code, or none.
     func scanFrame(luma: Data, width: Int, height: Int, rowStride: Int) throws -> ScanResult
     func edit(id: UInt64, issuer: String, account: String) throws
+    /// The optional Website (DM26); "" clears it. The core checks and shortens it.
+    func setWebsite(id: UInt64, website: String) throws
     func remove(id: UInt64) throws
     func backupNeed() throws -> BackupNeed
     func backup(passphrase: Data) throws -> Data
@@ -122,6 +124,7 @@ final class CoreVault: OpenVault {
         try vault.scanFrame(luma: luma, width: UInt32(width), height: UInt32(height), rowStride: UInt32(rowStride))
     }
     func edit(id: UInt64, issuer: String, account: String) throws { try vault.edit(id: id, issuer: issuer, account: account) }
+    func setWebsite(id: UInt64, website: String) throws { try vault.setWebsite(id: id, website: website) }
     func remove(id: UInt64) throws { try vault.remove(id: id) }
     func backupNeed() throws -> BackupNeed { try vault.backupNeed() }
     func backup(passphrase: Data) throws -> Data { try vault.backup(passphrase: passphrase) }
