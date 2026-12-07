@@ -17,7 +17,7 @@ pluginManagement {
     }
     plugins {
         // The same version as the core's AARs (app/build.gradle.kts; -PcoreVersion to override).
-        id("sh.halite.licences") version (providers.gradleProperty("coreVersion").orNull ?: "0.3.0")
+        id("sh.halite.licences") version (providers.gradleProperty("coreVersion").orNull ?: "0.3.1")
     }
 }
 dependencyResolutionManagement {
@@ -39,5 +39,5 @@ dependencyResolutionManagement {
         mavenLocal { content { includeGroup("sh.halite") } }
     }
 }
-rootProject.name = "halite-vault"
+rootProject.name = "halite-mobile-vault"
 include(":app")

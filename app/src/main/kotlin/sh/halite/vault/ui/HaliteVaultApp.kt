@@ -594,10 +594,10 @@ private fun Unlocked(vm: VaultHost) {
                     title = { ScreenTitle("Accounts") },
                     actions = {
                         if (state.accountCount > 0) {
-                            IconButton(onClick = { searching = true }) { Icon(AppIcons.MagnifyingGlass, "Search accounts") }
+                            IconButton(onClick = { searching = true }) { Icon(HaliteIcons.MagnifyingGlass, "Search accounts") }
                         }
                         Box {
-                            IconButton(onClick = { overflow = true }) { Icon(AppIcons.DotsThreeVertical, "More options") }
+                            IconButton(onClick = { overflow = true }) { Icon(HaliteIcons.DotsThreeVertical, "More options") }
                             DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                                 DropdownMenuItem(text = { Text("Lock now") }, onClick = { overflow = false; vm.model.lock() })
                                 DropdownMenuItem(text = { Text("Settings") }, onClick = { overflow = false; route = Route.SETTINGS })
