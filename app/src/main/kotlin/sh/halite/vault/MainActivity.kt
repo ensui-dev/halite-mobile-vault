@@ -71,11 +71,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app), VaultHost {
 /**
  * The only activity. FragmentActivity because androidx.biometric's prompt needs one; the UI
  * is Compose. Codes are on screen: no screenshots, no preview in the recent-apps view.
+ *
+ * singleTop (manifest): a shortcut or the reminder while the app is open or in the background
+ * reaches this instance (onNewIntent) instead of stacking a second one, which would have its
+ * own model, its own unlock prompt, and leave this one unlocked underneath.
  */
 class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         OpenNext.from(intent.action)?.let(viewModel::request)
+    }
+
+    // Auto-lock (D31): the whole app leaving the screen, not just this activity (the prompt and
+    // the file picker pause it briefly). Removed with the activity: the process outlives it.
+    private val appLifecycle = object : DefaultLifecycleObserver {
+        override fun onStop(owner: LifecycleOwner) = viewModel.model.onBackground()
+        override fun onStart(owner: LifecycleOwner) {
+            if (viewModel.model.onForeground()) viewModel.launch { unlock() }
+        }
     }
 
     private val viewModel: AppViewModel by lazy {
@@ -88,19 +102,17 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         viewModel.attach(this)
 
-        // Auto-lock (D31): the whole app leaving the screen, not just this activity (the
-        // prompt and the file picker pause it briefly).
-        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStop(owner: LifecycleOwner) = viewModel.model.onBackground()
-            override fun onStart(owner: LifecycleOwner) {
-                if (viewModel.model.onForeground()) viewModel.launch { unlock() }
-            }
-        })
+        ProcessLifecycleOwner.get().lifecycle.addObserver(appLifecycle)
 
         BackupReminderWorker.schedule(this)
         QuickActions.publish(this, hasCamera = packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY))
         // Not again after a rotation: the activity is recreated with the same intent.
         if (savedInstanceState == null) OpenNext.from(intent?.action)?.let(viewModel::request)
         setContent { HaliteVaultApp(viewModel) }
+    }
+
+    override fun onDestroy() {
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(appLifecycle)
+        super.onDestroy()
     }
 }
