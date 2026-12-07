@@ -460,14 +460,17 @@ private fun Unlocked(vm: VaultHost) {
                     color = if (ending) Halite.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
-                // vault.md §10: announced once, at 5 s left. This live region's words change only
-                // when the last 5 s start (and go blank after), so it speaks once per cycle.
-                Box(
-                    Modifier.size(1.dp).semantics {
-                        liveRegion = LiveRegionMode.Polite
-                        contentDescription = if (ending) "Codes change in ${dev.ensui.halite.vault.NEXT_CODE_SECONDS} seconds" else ""
-                    },
-                )
+                // vault.md §10: announced once, at 5 s left. This live region exists only during
+                // the last 5 s, with words that don't change, so it speaks once per cycle (and
+                // there's never an unlabelled node on screen).
+                if (ending) {
+                    Box(
+                        Modifier.size(1.dp).semantics {
+                            liveRegion = LiveRegionMode.Polite
+                            contentDescription = "Codes change in ${dev.ensui.halite.vault.NEXT_CODE_SECONDS} seconds"
+                        },
+                    )
+                }
             }
             LinearProgressIndicator(
                 progress = { secondsLeft / period.toFloat() },
