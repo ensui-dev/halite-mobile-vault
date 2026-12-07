@@ -1,4 +1,4 @@
-package dev.ensui.halite.vault
+package sh.halite.vault
 
 import android.app.Application
 import android.os.Bundle
@@ -11,7 +11,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.viewModelScope
-import dev.ensui.halite.vault.ui.HaliteVaultApp
+import sh.halite.vault.ui.HaliteVaultApp
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

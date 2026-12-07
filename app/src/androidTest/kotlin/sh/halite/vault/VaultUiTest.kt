@@ -1,4 +1,4 @@
-package dev.ensui.halite.vault
+package sh.halite.vault
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -15,6 +15,7 @@ import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
@@ -22,7 +23,7 @@ import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import dev.ensui.halite.vault.ui.HaliteVaultApp
+import sh.halite.vault.ui.HaliteVaultApp
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -205,7 +206,8 @@ class VaultUiTest {
         compose.onNodeWithText("Delete GitHub").performClick()
         waitFor("No accounts yet")
         compose.onNodeWithContentDescription("Settings").performClick()
-        compose.onNodeWithText("Delete all accounts and start over…").performClick()
+        // At the end of Settings, below the fold on a small screen.
+        compose.onNodeWithText("Delete all accounts and start over…").performScrollTo().performClick()
         waitFor("Type “delete” to confirm", substring = true)
         compose.onNodeWithText("Delete all accounts").assertIsNotEnabled()
         compose.onNodeWithText("Type “delete”").performTextInput("delet")

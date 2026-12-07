@@ -1,4 +1,4 @@
-package dev.ensui.halite.vault
+package sh.halite.vault
 
 import android.Manifest
 import android.app.NotificationChannel
@@ -107,7 +107,7 @@ class BackupReminderWorker(context: Context, params: WorkerParameters) : Corouti
     companion object {
         const val CHANNEL = "backup-reminders"
         const val NOTIFICATION_ID = 1
-        const val OPEN_BACKUP = "dev.ensui.halite.vault.OPEN_BACKUP"
+        const val OPEN_BACKUP = "sh.halite.vault.OPEN_BACKUP"
 
         /** Schedules the daily check (kept if already scheduled); called at every launch. */
         fun schedule(context: Context) {

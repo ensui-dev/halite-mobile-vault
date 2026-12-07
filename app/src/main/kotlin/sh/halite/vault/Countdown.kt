@@ -1,4 +1,4 @@
-package dev.ensui.halite.vault
+package sh.halite.vault
 
 /**
  * The countdown under the title follows the period most accounts use (vault.md, "Codes that

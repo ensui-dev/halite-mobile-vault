@@ -10,11 +10,13 @@ plugins {
 }
 
 android {
-    namespace = "dev.ensui.halite.vault"
+    namespace = "sh.halite.vault"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "dev.ensui.halite.vault"
+        // The store ID (owner, 2026-12-07): reverse-DNS of halite.sh, the same on iOS.
+        // Permanent once uploaded to Google Play.
+        applicationId = "sh.halite.vault"
         // Android 11+: per-use authentication by biometrics or the device PIN (D29, D32).
         minSdk = 30
         targetSdk = 36
