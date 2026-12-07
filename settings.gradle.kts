@@ -41,3 +41,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = "halite-vault-mobile"
 include(":app")
+// Before a release: the minified build on a phone, driven from outside (README).
+include(":releasecheck")
