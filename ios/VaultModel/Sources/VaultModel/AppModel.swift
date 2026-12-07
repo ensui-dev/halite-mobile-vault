@@ -35,6 +35,11 @@ public final class AppModel {
     public private(set) var accountCount = 0
     /// The last lock was the 1-minute auto-lock (the lock screen says so).
     public private(set) var lockedAfterAway = false
+    /// Under Restore's error, from the second wrong passphrase on the same file (vault.md §7).
+    public private(set) var restoreHint: String?
+    @ObservationIgnored private var wrongPassphrases = 0
+    /// A one-off sentence for Accounts ("Restored 3 accounts."), until `noticeShown()`.
+    public private(set) var notice: String?
     /// Accounts just added, shown with a fading highlight until `highlightShown()`.
     public private(set) var highlighted: Set<UInt64> = []
 
@@ -181,6 +186,7 @@ public final class AppModel {
         accountCount = 0
         backupNeed = .none
         notBackedUp = 0
+        notice = nil
         status = nil
         busy = false
         lockedAfterAway = afterAway
@@ -250,6 +256,8 @@ public final class AppModel {
 
     public func highlightShown() { highlighted = [] }
 
+    public func noticeShown() { notice = nil }
+
     // MARK: Backup and restore
 
     /// An encrypted backup (Argon2id, off the main actor).
@@ -270,14 +278,31 @@ public final class AppModel {
         refresh()
     }
 
+    /// A backup file was chosen for Restore: the wrong-passphrase count starts again.
+    public func backupFileChosen() {
+        wrongPassphrases = 0
+        restoreHint = nil
+    }
+
     /// Restore, step 1: reads the backup (Argon2id). Returns how many accounts it holds.
     public func readBackup(file: Data, passphrase: Data) async throws -> Int {
         let s = SendableStore(store)
-        return try await Task.detached {
-            var p = passphrase
-            defer { p.resetBytes(in: 0..<p.count) }
-            return try s.store.readBackup(file: file, passphrase: p)
-        }.value
+        do {
+            return try await Task.detached {
+                var p = passphrase
+                defer { p.resetBytes(in: 0..<p.count) }
+                return try s.store.readBackup(file: file, passphrase: p)
+            }.value
+        } catch {
+            // By the error's kind, not its text (the core's sentence changes in 0.3.0).
+            if isWrongPassphrase(error) {
+                wrongPassphrases += 1
+                if wrongPassphrases >= 2 {
+                    restoreHint = "If you're sure of the passphrase, this copy may be damaged. Try another copy of the backup."
+                }
+            }
+            throw error
+        }
     }
 
     /// Restore, step 2: a new key and a new vault with the backup's accounts.
@@ -287,6 +312,7 @@ public final class AppModel {
         await guardedBusy {
             try await newVault { s, k, w in try s.createRestored(dataKey: k, wrappedKey: w) }
             backedUpNow()
+            notice = Backup.restoredSentence(accountCount)
         }
     }
 
@@ -356,6 +382,12 @@ public final class AppModel {
         }
         return false
     }
+}
+
+/// The backup's passphrase was refused (wrong, or the file is damaged: the two can't be told apart).
+func isWrongPassphrase(_ error: Error) -> Bool {
+    if case .WrongPassphrase? = error as? CoreError { return true }
+    return false
 }
 
 /// The text to show for an error: the core's own sentences, ours, or the system's.

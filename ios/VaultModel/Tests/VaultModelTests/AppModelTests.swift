@@ -165,6 +165,9 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(count, 1)
         await other.restore()
         XCTAssertEqual(other.phase, .unlocked)
+        XCTAssertEqual(other.notice, "Restored 1 account.")
+        other.noticeShown()
+        XCTAssertNil(other.notice)
         XCTAssertEqual(other.accounts.map(\.issuer), ["GitHub"])
 
         // Merging the same backup adds nothing.
@@ -187,6 +190,31 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(m.notBackedUp, 1)
         m.lock()
         XCTAssertEqual(m.notBackedUp, 0, "nothing stays when locked")
+    }
+
+    func testTheDamagedCopyHintComesOnTheSecondWrongPassphraseForOneFile() async throws {
+        let m = model()
+        await m.setup()
+        m.addLink(Data(github.utf8))
+        let file = try await m.backup(passphrase: Data("correct horse battery".utf8))
+        m.backupFileChosen()
+        for attempt in 1...3 {
+            do {
+                _ = try await m.readBackup(file: file, passphrase: Data("wrong passphrase!".utf8))
+                XCTFail("a wrong passphrase opened the backup")
+            } catch {
+                XCTAssertTrue(isWrongPassphrase(error))
+            }
+            XCTAssertEqual(m.restoreHint != nil, attempt >= 2, "attempt \(attempt)")
+        }
+        XCTAssertEqual(m.restoreHint, "If you're sure of the passphrase, this copy may be damaged. Try another copy of the backup.")
+        m.backupFileChosen()
+        XCTAssertNil(m.restoreHint, "another file starts again")
+        _ = try? await m.readBackup(file: file, passphrase: Data("wrong passphrase!".utf8))
+        XCTAssertNil(m.restoreHint, "one wrong passphrase on the new file")
+        // Another kind of error doesn't count.
+        _ = try? await m.readBackup(file: Data("not a backup at all".utf8), passphrase: Data("wrong passphrase!".utf8))
+        XCTAssertNil(m.restoreHint)
     }
 
     func testTheFirstBackupsWayOutDeletesTheNewAccounts() async {

@@ -11,6 +11,17 @@ public enum Backup {
         return String(format: "halite-backup-%04d-%02d-%02d.halb", d.year ?? 0, d.month ?? 0, d.day ?? 0)
     }
 
+    /// After restoring on a phone with no accounts (first run or key lost): "Restored 3 accounts."
+    public static func restoredSentence(_ accounts: Int) -> String {
+        accounts == 1 ? "Restored 1 account." : "Restored \(accounts) accounts."
+    }
+
+    /// "halite-backup-2026-12-01.halb · 1 December 2026": the chosen file, by name and date.
+    public static func fileLine(name: String, date: Date?, locale: Locale = .current) -> String {
+        guard let date else { return name }
+        return "\(name) · \(date.formatted(Date.FormatStyle(locale: locale).day().month(.wide).year()))"
+    }
+
     /// The Accounts banner while changes aren't in the backup: "2 accounts aren't in your backup
     /// yet.", or, after renames or deletions only, "Recent changes aren't in your backup yet."
     public static func staleSentence(notBackedUp: Int) -> String {
