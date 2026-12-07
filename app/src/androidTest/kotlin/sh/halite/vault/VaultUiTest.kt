@@ -3,6 +3,7 @@ package sh.halite.vault
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -233,7 +234,9 @@ class VaultUiTest {
 
         // A second account: the banner says a backup is due.
         addButton().performClick() // the extended FAB
-        compose.onNodeWithText("Setup link").performTextInput(forge)
+        setClipboard(forge)
+        compose.onNodeWithText("Paste a setup link").performClick()
+        until { compose.onAllNodesWithText(forge).fetchSemanticsNodes().isNotEmpty() }
         addButton().performClick()
         waitFor("1 account isn't in your backup yet.")
 
@@ -312,6 +315,49 @@ class VaultUiTest {
     }
 
     /** Two accounts, backed up, on the Accounts screen. */
+    /** Puts [text] on the clipboard, or empties it. */
+    private fun setClipboard(text: String?) = compose.runOnUiThread {
+        val clipboard = compose.activity.getSystemService(android.content.ClipboardManager::class.java)
+        if (text == null) clipboard.clearPrimaryClip() else clipboard.setPrimaryClip(android.content.ClipData.newPlainText("test", text))
+    }
+
+    @Test fun addHasThreeWaysAndScanAndTheKeyFormGoBackToIt() {
+        twoAccounts()
+        addButton().performClick() // the extended FAB
+        waitFor("Paste a setup link")
+        compose.onNodeWithText("Enter a setup key").assertIsDisplayed()
+        // The field appears only after Paste a setup link (vault.md §4, Android).
+        assertEquals(0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+
+        // Pattern 12: the key form and the scanner go back to Add, not to Accounts.
+        compose.onNodeWithText("Enter a setup key").performClick()
+        waitFor("Spaces don't matter.")
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor("Paste a setup link")
+        val camera = compose.activity.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
+        if (camera) {
+            compose.onNodeWithText("Scan a QR code").performClick()
+            waitFor("Point the camera at the QR code")
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Paste a setup link")
+        }
+
+        // An empty clipboard: the field appears empty and focused, Add account off.
+        setClipboard(null)
+        compose.onNodeWithText("Paste a setup link").performClick()
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+        compose.onNodeWithText("Or paste the setup link", substring = true).assertIsDisplayed()
+        addButton().assertIsNotEnabled()
+        // An error replaces the hint under the field (pattern 4).
+        compose.onNode(hasSetTextAction()).performTextInput("hello")
+        addButton().performClick()
+        until { compose.onAllNodesWithText("Or paste the setup link", substring = true).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("otpauth://", substring = true).assertIsDisplayed()
+        compose.onRoot().tryPerformAccessibilityChecks()
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitForRow("GitHub, me@example.net")
+    }
+
     private fun twoAccounts() {
         setUpWithAnAccount()
         waitFor("Back up your accounts")
@@ -521,7 +567,9 @@ class VaultUiTest {
         host.next.value = OpenNext.SCAN
         waitFor("Point the camera at the QR code")
         assertEquals(Phase.UNLOCKED, host.model.state.value.phase)
-        compose.onNodeWithContentDescription("Cancel").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        // Opened from a shortcut, the scanner goes back to Accounts (pattern 12).
+        waitForRow("GitHub, me@example.net")
         // The backup reminder takes the same way.
         host.next.value = OpenNext.BACKUP
         waitFor("Back up your accounts")

@@ -1,10 +1,6 @@
 package sh.halite.vault.ui
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.util.Size
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -23,7 +19,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -32,28 +27,16 @@ import java.util.concurrent.Executors
 /**
  * The camera preview; each frame's brightness plane (Y) goes to [onFrame], which hands it
  * to the core (the setup link never leaves Rust). [onFrame] returns true when the scan is
- * over. Asks for the camera permission when shown; [onDenied] if refused. The torch follows
- * [torchOn]; [onHasTorch] says whether the camera has a flash once it's open.
+ * over. Shown only once the camera permission is granted (the Scan screen asks for it). The
+ * torch follows [torchOn]; [onHasTorch] says whether the camera has a flash once it's open.
  */
 @Composable
 fun QrScanner(
     onFrame: (ByteArray, Int, Int, Int) -> Boolean,
-    onDenied: () -> Unit,
     modifier: Modifier = Modifier,
     torchOn: Boolean = false,
     onHasTorch: (Boolean) -> Unit = {},
 ) {
-    val context = LocalContext.current
-    var granted by remember {
-        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
-    }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        granted = ok
-        if (!ok) onDenied()
-    }
-    LaunchedEffect(Unit) { if (!granted) ask.launch(Manifest.permission.CAMERA) }
-    if (!granted) return
-
     val owner = LocalLifecycleOwner.current
     var camera by remember { mutableStateOf<Camera?>(null) }
     LaunchedEffect(camera, torchOn) {
