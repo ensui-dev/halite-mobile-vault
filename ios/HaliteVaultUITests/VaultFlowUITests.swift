@@ -23,6 +23,9 @@ final class VaultFlowUITests: XCTestCase {
         setUp.tap()
         XCTAssertTrue(app.navigationBars["Accounts"].waitForExistence(timeout: 30))
         XCTAssertTrue(app.staticTexts["No accounts yet"].exists)
+        // vault.md §3's empty state: the key form "instead"; no camera here, so no Scan.
+        XCTAssertTrue(app.buttons["Enter a setup key instead"].exists)
+        XCTAssertFalse(app.buttons["Scan a QR code"].exists)
         snapshot("1-empty")
 
         app.buttons["Add account"].firstMatch.tap()
@@ -153,6 +156,7 @@ final class VaultFlowUITests: XCTestCase {
         app.navigationBars["Accounts"].buttons["More"].tap()
         app.buttons["Lock now"].tap()
         XCTAssertTrue(app.staticTexts["Halite Vault is locked"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Unlock with Face ID or your passcode."].exists, "pattern 17's iOS sentence")
         matchFace()
         XCTAssertTrue(app.staticTexts["GitHub"].waitForExistence(timeout: 30), "unlocked with Face ID, the account is back")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label MATCHES 'Codes change in [0-9]+ seconds'")).firstMatch.exists,
@@ -324,6 +328,9 @@ final class VaultFlowUITests: XCTestCase {
         let show = reach(app.buttons["Show code for GitHub"], in: app)
         XCTAssertTrue(show.isHittable, "codes hidden, [Show] beside the code")
         snapshot("9a-ax5-rows")
+        // Scrolled: the pinned "Codes change in…" header stays on top with the rows under it.
+        app.collectionViews.firstMatch.swipeUp(velocity: .slow)
+        snapshot("9a-ax5-pinned")
         app.terminate()
         app.launchArguments = []
         app.launch()

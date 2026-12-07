@@ -5,14 +5,17 @@ import VaultModel
 /// Add account (vault.md §4): scan a QR code, paste a setup link, or enter a setup key.
 struct AddAccountView: View {
     let model: AppModel
-    /// Opened by the "Scan a QR code" quick action: straight to the scanner.
-    var startScanning = false
+    /// Where it opens: its choices; the scanner (the quick action, the empty state); or the key
+    /// form (the empty state's "Enter a setup key instead").
+    enum Start { case choices, scan, key }
+    var start = Start.choices
     @Environment(\.dismiss) private var dismiss
     @Environment(\.haliteColors) private var colors
     @Environment(\.haliteMode) private var mode
     @State private var link = ""
     @State private var linkError: String?
     @State private var scanning = false
+    @State private var enteringKey = false
 
     var body: some View {
         NavigationStack {
@@ -55,13 +58,20 @@ struct AddAccountView: View {
                     NavigationLink("Enter a setup key") { EnterKeyView(model: model, done: { dismiss() }) }
                 }
             }
+            .navigationDestination(isPresented: $enteringKey) { EnterKeyView(model: model, done: { dismiss() }) }
             .navigationTitle("Add account")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
-        .onAppear { if startScanning && ScannerView.available { scanning = true } }
+        .onAppear {
+            switch start {
+            case .choices: break
+            case .scan: scanning = ScannerView.available
+            case .key: enteringKey = true
+            }
+        }
         .fullScreenCover(isPresented: $scanning) {
             ScannerView(model: model) { added in
                 scanning = false
