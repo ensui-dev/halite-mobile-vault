@@ -1111,7 +1111,7 @@ private fun ScanScreen(vm: VaultHost, onDone: () -> Unit) {
                 if (hasTorch) {
                     IconButton(onClick = { torchOn = !torchOn }) {
                         Icon(
-                            if (torchOn) AppIcons.FlashlightFill else AppIcons.Flashlight,
+                            if (torchOn) HaliteIcons.FlashlightFill else HaliteIcons.Flashlight,
                             contentDescription = if (torchOn) "Turn off torch" else "Turn on torch",
                         )
                     }
