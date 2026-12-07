@@ -1,0 +1,37 @@
+{
+  "fill" : "none",
+  "groups" : [
+    {
+      "name" : "Glyph",
+      "layers" : [
+        {
+          "name" : "vault-foreground",
+          "image-name" : "vault-foreground.svg",
+          "image-name-specializations" : [
+            { "appearance" : "dark", "value" : "vault-foreground-dark.svg" }
+          ],
+          "position" : { "scale" : 9.48148, "translation-in-points" : [ 0, 0 ] }
+        }
+      ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
+      "translucency" : { "enabled" : false, "value" : 0.5 }
+    },
+    {
+      "name" : "Tile",
+      "layers" : [
+        {
+          "name" : "vault-background",
+          "image-name" : "vault-background.svg",
+          "image-name-specializations" : [
+            { "appearance" : "dark", "value" : "vault-background-dark.svg" }
+          ],
+          "glass" : false,
+          "position" : { "scale" : 9.48148, "translation-in-points" : [ 0, 0 ] }
+        }
+      ],
+      "shadow" : { "kind" : "none", "opacity" : 0.5 },
+      "translucency" : { "enabled" : false, "value" : 0.5 }
+    }
+  ],
+  "supported-platforms" : { "squares" : "shared" }
+}

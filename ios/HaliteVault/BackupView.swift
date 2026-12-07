@@ -58,7 +58,7 @@ struct BackupView: View {
     private var steps: some View {
         Form {
             Section {
-                Text("Saves an encrypted copy of your accounts. Keep it somewhere other than this phone.")
+                Text("Saves an encrypted copy of your accounts. Keep it somewhere other than this iPhone.")
                 if required {
                     Text("This is needed once, now: if this iPhone's passcode is removed, your accounts can only come back from a backup.")
                 }

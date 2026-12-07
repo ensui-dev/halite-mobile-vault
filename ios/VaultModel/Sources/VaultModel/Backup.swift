@@ -184,23 +184,23 @@ public func backupFailure(_ reason: String) -> String {
 public enum BackupCheckCopy {
     public static let opens = "This backup opens with that passphrase."
 
-    /// "It has all 12 accounts on this phone." / "3 accounts on this phone aren't in it."
+    /// "It has all 12 accounts on this iPhone." / "3 accounts on this iPhone aren't in it."
     public static func detail(_ check: BackupCheck) -> String {
         let missing = check.missing.count
         let inBackup = Int(check.inBackup)
         if inBackup == 0 {
             switch Int(check.onPhone) {
             case 0: return "This backup has no accounts."
-            case 1: return "This backup has no accounts. The account on this phone isn't in it."
-            case let n: return "This backup has no accounts. The \(n) accounts on this phone aren't in it."
+            case 1: return "This backup has no accounts. The account on this iPhone isn't in it."
+            case let n: return "This backup has no accounts. The \(n) accounts on this iPhone aren't in it."
             }
         }
         switch (missing, Int(check.onPhone)) {
-        case (_, 0): return "It has \(inBackup == 1 ? "1 account" : "\(inBackup) accounts"). There are none on this phone to compare with."
-        case (0, 1): return "It has the account on this phone."
-        case (0, let n): return "It has all \(n) accounts on this phone."
-        case (1, _): return "1 account on this phone isn't in it."
-        default: return "\(missing) accounts on this phone aren't in it."
+        case (_, 0): return "It has \(inBackup == 1 ? "1 account" : "\(inBackup) accounts"). There are none on this iPhone to compare with."
+        case (0, 1): return "It has the account on this iPhone."
+        case (0, let n): return "It has all \(n) accounts on this iPhone."
+        case (1, _): return "1 account on this iPhone isn't in it."
+        default: return "\(missing) accounts on this iPhone aren't in it."
         }
     }
 

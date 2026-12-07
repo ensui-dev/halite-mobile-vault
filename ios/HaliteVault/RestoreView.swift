@@ -62,9 +62,9 @@ struct RestoreView: View {
         Form {
             Section {
                 Text(checking
-                     ? "Choose a backup file, then enter its passphrase. Nothing on this phone changes."
+                     ? "Choose a backup file, then enter its passphrase. Nothing on this iPhone changes."
                      : merging
-                     ? "Choose a backup file, then enter its passphrase. Accounts already on this phone aren't added twice."
+                     ? "Choose a backup file, then enter its passphrase. Accounts already on this iPhone aren't added twice."
                      : "Choose your backup file, then enter its passphrase.")
             }
             Section {
