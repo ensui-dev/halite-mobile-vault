@@ -50,7 +50,7 @@ struct WelcomeView: View {
     var body: some View {
         CenteredMessage(icon: .lock, title: "Your codes, on this phone",
                         text: "Halite Vault keeps your two-factor codes in an encrypted vault on this phone. Opening it needs Face ID, Touch ID or your passcode.",
-                        detail: "After your first account, you'll save an encrypted backup. It's the only way back if this phone's fingerprints or face change.",
+                        detail: "After your first account, you'll save an encrypted backup. It's the only way back if Face ID or Touch ID changes on this iPhone, or its passcode is removed.",
                         status: model.status) {
             Button { Task { await model.setup() } } label: { Text("Get started").frame(maxWidth: .infinity) }
                 .buttonStyle(.halite(.primary))

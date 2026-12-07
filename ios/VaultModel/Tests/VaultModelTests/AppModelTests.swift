@@ -59,6 +59,31 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(keys.reasons, ["Unlock Halite Vault"])
     }
 
+    func testTheVaultFolderIsKeptOutOfDeviceBackups() async throws {
+        func excluded() throws -> Bool? {
+            try URL(fileURLWithPath: dir, isDirectory: true).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+        }
+        func permissions() throws -> Int? {
+            (try FileManager.default.attributesOfItem(atPath: dir)[.posixPermissions] as? NSNumber)?.intValue
+        }
+        let m = model()
+        XCTAssertEqual(try excluded(), true, "excluded as soon as the store exists")
+        XCTAssertEqual(try permissions(), 0o700, "owner-only, as the core makes it")
+        // Even if it was cleared (an older install), creating the vault sets it again.
+        var url = URL(fileURLWithPath: dir, isDirectory: true)
+        var off = URLResourceValues()
+        off.isExcludedFromBackup = false
+        try url.setResourceValues(off)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir)
+        await m.setup()
+        XCTAssertEqual(m.phase, .unlocked)
+        XCTAssertEqual(try excluded(), true)
+        XCTAssertEqual(try permissions(), 0o700, "an existing 0755 folder is made owner-only")
+        XCTAssertNil(m.addLink(Data(github.utf8)))
+        XCTAssertEqual(try excluded(), true, "the vault's files live in the excluded folder")
+        XCTAssertEqual(try permissions(), 0o700)
+    }
+
     func testCancellingThePromptLeavesItLockedWithoutAMessage() async {
         await model().setup()
         let m = model()

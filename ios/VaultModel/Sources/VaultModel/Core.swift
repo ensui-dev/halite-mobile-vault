@@ -57,14 +57,24 @@ public struct Merged: Equatable, Sendable {
 
 public final class CoreStore: Store {
     private let store: VaultStore
+    private let dir: URL
     private var restored: BackupContents?
 
-    public init(dir: String) { store = VaultStore(dir: dir) }
+    public init(dir: String) {
+        self.dir = URL(fileURLWithPath: dir, isDirectory: true)
+        store = VaultStore(dir: dir)
+        // A vault made before the folder was excluded gets excluded now; a new one is checked
+        // again, throwing, when it's created.
+        try? VaultFolder.prepare(self.dir)
+    }
 
     public func exists() -> Bool { store.exists() }
     public func wrappedKey() throws -> Data { try store.wrappedKey() }
     public func newDataKey() throws -> Data { try HaliteCore.newDataKey() }
-    public func create(dataKey: Data, wrappedKey: Data) throws -> OpenVault { CoreVault(try store.create(dataKey: dataKey, wrappedKey: wrappedKey)) }
+    public func create(dataKey: Data, wrappedKey: Data) throws -> OpenVault {
+        try VaultFolder.prepare(dir)
+        return CoreVault(try store.create(dataKey: dataKey, wrappedKey: wrappedKey))
+    }
     public func open(dataKey: Data) throws -> OpenVault { CoreVault(try store.open(dataKey: dataKey)) }
 
     public func readBackup(file: Data, passphrase: Data) throws -> Int {
@@ -75,6 +85,7 @@ public final class CoreStore: Store {
 
     public func createRestored(dataKey: Data, wrappedKey: Data) throws -> OpenVault {
         guard let contents = restored else { throw ModelError.message("No backup was read.") }
+        try VaultFolder.prepare(dir)
         restored = nil
         return CoreVault(try store.createRestored(dataKey: dataKey, wrappedKey: wrappedKey, backup: contents))
     }
@@ -106,6 +117,27 @@ final class CoreVault: OpenVault {
     func backup(passphrase: Data) throws -> Data { try vault.backup(passphrase: passphrase) }
     func backupDone() throws { try vault.backupDone() }
     func lock() { vault.lock() }
+}
+
+/// The vault's folder stays out of iCloud and device-transfer backups (vault.md §9): the
+/// encrypted backup file is the only copy, as on Android. Its key is this-device-only anyway, so
+/// a copied vault couldn't be opened, but it shouldn't leave the phone either.
+public enum VaultFolder {
+    /// Creates the folder if needed, owner-only (0700, as the core makes it), and excludes it
+    /// (and so everything in it) from backups. An existing folder is made owner-only too.
+    public static func prepare(_ dir: URL) throws {
+        let files = FileManager.default
+        let ownerOnly: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
+        if files.fileExists(atPath: dir.path) {
+            try files.setAttributes(ownerOnly, ofItemAtPath: dir.path)
+        } else {
+            try files.createDirectory(at: dir, withIntermediateDirectories: true, attributes: ownerOnly)
+        }
+        var url = dir
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try url.setResourceValues(values)
+    }
 }
 
 /// An error whose text is shown as is.
