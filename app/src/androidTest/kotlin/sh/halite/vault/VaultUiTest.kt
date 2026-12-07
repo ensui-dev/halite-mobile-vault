@@ -430,6 +430,20 @@ class VaultUiTest {
         assertTrue(wrong is sh.halite.core.CoreException.WrongPassphrase)
     }
 
+    @Test fun theScannerHasATorchWhenTheCameraHasAFlash() {
+        val flash = InstrumentationRegistry.getInstrumentation().targetContext.packageManager
+            .hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_FLASH)
+        org.junit.Assume.assumeTrue("this phone's camera has no flash", flash)
+        twoAccounts()
+        compose.onNodeWithText("Add account").performClick()
+        compose.onNodeWithText("Scan a QR code").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Turn on torch").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Turn on torch").performClick()
+        compose.onNodeWithContentDescription("Turn off torch").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Turn off torch").performClick()
+        compose.onNodeWithContentDescription("Turn on torch").assertIsDisplayed()
+    }
+
     @Test fun theFirstBackupsOnlyWayOutDeletesTheAccount() {
         setUpWithAnAccount()
         waitFor("Back up your accounts")

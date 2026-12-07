@@ -58,7 +58,9 @@ data class Checked(val inBackup: Int, val onPhone: Int, val missing: Int) {
 
     /** "It has all 12 accounts on this phone." / "3 accounts on this phone aren't in it." */
     val detail get() = when {
-        inBackup == 0 -> "This backup has no accounts."
+        inBackup == 0 && onPhone == 0 -> "This backup has no accounts."
+        inBackup == 0 && onPhone == 1 -> "This backup has no accounts. The account on this phone isn't in it."
+        inBackup == 0 -> "This backup has no accounts. The $onPhone accounts on this phone aren't in it."
         onPhone == 0 -> "It has ${if (inBackup == 1) "1 account" else "$inBackup accounts"}. There are none on this phone to compare with."
         missing == 1 -> "1 account on this phone isn't in it."
         missing > 1 -> "$missing accounts on this phone aren't in it."

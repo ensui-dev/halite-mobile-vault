@@ -1068,11 +1068,26 @@ private fun ScanScreen(vm: VaultHost, onDone: () -> Unit) {
     var notASetupCode by remember { mutableStateOf(false) }
     val notice = remember { sh.halite.vault.ScanNotice() }
     val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    // vault.md §4, components §10: a torch toggle when the camera has a flash. It's off again
+    // when the app goes to the background (the camera closes then) or the screen is left.
+    var hasTorch by remember { mutableStateOf(false) }
+    var torchOn by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { torchOn = false }
     BackHandler(onBack = onDone)
     Scaffold(topBar = {
         TopAppBar(
             title = { ScreenTitle("Scan a QR code") },
             navigationIcon = { IconButton(onClick = onDone) { Icon(HaliteIcons.ArrowLeft, "Cancel") } },
+            actions = {
+                if (hasTorch) {
+                    IconButton(onClick = { torchOn = !torchOn }) {
+                        Icon(
+                            if (torchOn) AppIcons.FlashlightFill else AppIcons.Flashlight,
+                            contentDescription = if (torchOn) "Turn off torch" else "Turn on torch",
+                        )
+                    }
+                }
+            },
         )
     }) { pad ->
         Column(Modifier.padding(pad)) {
@@ -1089,6 +1104,8 @@ private fun ScanScreen(vm: VaultHost, onDone: () -> Unit) {
             error?.let { StatusText(it, modifier = Modifier.padding(horizontal = 16.dp)) }
             QrScanner(
                 modifier = Modifier.fillMaxSize(),
+                torchOn = torchOn,
+                onHasTorch = { hasTorch = it },
                 onDenied = { error = "Halite Vault needs the camera to scan. You can allow it in Settings, or paste the setup link instead." },
                 onFrame = { luma, w, h, stride ->
                     // On the camera's thread: the result goes to the screen on the main one.
