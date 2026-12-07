@@ -1491,6 +1491,9 @@ private fun WarningNote(text: String, modifier: Modifier = Modifier) {
 /** A date as Settings and Restore say it: "3 November 2026" (the phone's language and format). */
 private fun longDate(ms: Long): String =
     java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG)
+        // In the app's language (English for now) with the phone's region, so a phone set to
+        // Japanese doesn't put "2026年12月7日" inside an English sentence.
+        .withLocale(java.util.Locale.Builder().setLanguage("en").setRegion(java.util.Locale.getDefault().country).build())
         .format(java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate())
 
 /** How long Show code shows a hidden code (vault.md §3). */

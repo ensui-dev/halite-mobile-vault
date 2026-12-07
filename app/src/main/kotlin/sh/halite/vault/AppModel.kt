@@ -245,7 +245,11 @@ class AppModel(
 
     /** Deletes the vault and its key (after the person confirmed). */
     suspend fun startOver() {
-        lock()
+        // Straight to setup: through the locked state, the lock screen would start an unlock
+        // that fails once the vault is gone and leaves its error on the welcome screen.
+        vault?.lock()
+        vault = null
+        _state.value = UiState(phase = Phase.SETUP)
         withContext(io) { store.delete() }
         guard.deleteKey()
         _state.value = UiState(phase = Phase.SETUP)

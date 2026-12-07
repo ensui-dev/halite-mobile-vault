@@ -116,7 +116,10 @@ class AppModelTest {
             repeat(mergeResult.added) { v.addLink("otpauth://totp/Merged$it:me?secret=JBSWY3DPEHPK3PXP".toByteArray()) }
             return mergeResult
         }
+        /** Called as the vault is deleted, to look at the model's state then. */
+        var onDelete: () -> Unit = {}
         override fun delete() {
+            onDelete()
             wrapped = null
             vault = null
         }
@@ -138,6 +141,19 @@ class AppModelTest {
         clock: () -> Long = { 1_000_000L },
         prompter: Prompter = confirm,
     ) = AppModel(store, guard, prompter, Dispatchers.Unconfined, clock, reminders)
+
+    @Test fun startingOverGoesStraightToSetup() = runTest {
+        val store = FakeStore()
+        val m = model(store, FakeGuard())
+        m.setup()
+        // While the vault is deleted the lock screen mustn't show: it would start an unlock.
+        var phaseThen: Phase? = null
+        store.onDelete = { phaseThen = m.state.value.phase }
+        m.startOver()
+        assertEquals(Phase.SETUP, phaseThen)
+        assertEquals(Phase.SETUP, m.state.value.phase)
+        assertNull(m.state.value.status)
+    }
 
     @Test fun changedFingerprintsKeepTheKeyUseTheScreenLockAndWarnOnce() = runTest {
         val store = FakeStore()
