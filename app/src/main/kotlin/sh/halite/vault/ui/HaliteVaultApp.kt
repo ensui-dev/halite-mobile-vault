@@ -121,6 +121,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import sh.halite.core.CodeInfo
 import kotlin.math.roundToInt
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.ui.focus.FocusRequester
@@ -491,7 +493,16 @@ private fun Unlocked(vm: VaultHost) {
     }
 
     val hideCodes = LocalAppPrefs.current.hideCodes
-    var revealed by remember { mutableStateOf<Long?>(null) }
+    // With Hide codes on, the one code shown for now (vault.md §3): 10 s, restarted by each Show,
+    // and hidden again when the person leaves the screen or the app.
+    var revealed by remember { mutableStateOf<Pair<Long, Int>?>(null) }
+    revealed?.let { r ->
+        LaunchedEffect(r) {
+            delay(SHOW_CODE_MS)
+            if (revealed == r) revealed = null
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { revealed = null }
     // The row that just copied its code says so for 2 s (pattern 11, vault.md §3); each copy
     // restarts the 2 s, also on the same row.
     var copied by remember { mutableStateOf<Pair<Long, Int>?>(null) }
@@ -678,7 +689,7 @@ private fun Unlocked(vm: VaultHost) {
                     val code = state.codes[account.id.toLong()]
                     // This row's own time: its period may not be the title's.
                     val rowLeft = code?.secondsLeft?.toInt() ?: secondsLeft
-                    val hidden = hideCodes && revealed != account.id.toLong()
+                    val hidden = hideCodes && revealed?.first != account.id.toLong()
                     val id = account.id.toLong()
                     val copy = {
                         if (code != null) {
@@ -694,15 +705,16 @@ private fun Unlocked(vm: VaultHost) {
                         rowLeft = rowLeft,
                         ownPeriod = code != null && code.period.toInt() != period,
                         hidden = hidden,
+                        hideCodes = hideCodes,
                         copied = copied?.first == id,
                         tint = lerp(MaterialTheme.colorScheme.surface, Halite.colors.accentSubtle, glow.value),
                         swipedOpen = swiped == id,
                         onSwiped = { open -> swiped = if (open) id else if (swiped == id) null else swiped },
                         reduceMotion = reduceMotion,
                         actions = RowActions(
-                            tap = { if (hidden) revealed = id else copy() },
                             copy = copy,
-                            show = { revealed = id },
+                            show = { revealed = id to ((revealed?.second ?: 0) + 1) },
+                            hide = { revealed = null },
                             edit = { swiped = null; editing = account; route = Route.EDIT },
                             delete = { swiped = null; deleting = account },
                         ),
@@ -723,10 +735,10 @@ private fun Unlocked(vm: VaultHost) {
 
 /** What a row does (vault.md §3); every one is also reachable without gestures. */
 private class RowActions(
-    /** A tap: copies (with Hide codes on, shows the code for now). */
-    val tap: () -> Unit,
+    /** Also a tap's only meaning, with Hide codes on too (it copies without showing). */
     val copy: () -> Unit,
     val show: () -> Unit,
+    val hide: () -> Unit,
     val edit: () -> Unit,
     val delete: () -> Unit,
 )
@@ -747,6 +759,8 @@ private fun AccountRow(
     rowLeft: Int,
     ownPeriod: Boolean,
     hidden: Boolean,
+    /** Hide codes is on: the code has its Show / Hide button. */
+    hideCodes: Boolean,
     copied: Boolean,
     tint: androidx.compose.ui.graphics.Color,
     swipedOpen: Boolean,
@@ -808,23 +822,26 @@ private fun AccountRow(
                         settle(open)
                     },
                 )
-                .clearAndSetSemantics {
+                // One sentence for the row; its texts are cleared below so they don't repeat it.
+                // Not clearAndSetSemantics: the Show / Hide button stays its own control.
+                .semantics(mergeDescendants = true) {
                     contentDescription = sentence
                     role = Role.Button
                     customActions = buildList {
                         add(CustomAccessibilityAction("Copy code") { actions.copy(); true })
                         if (hidden) add(CustomAccessibilityAction("Show code") { actions.show(); true })
+                        else if (hideCodes) add(CustomAccessibilityAction("Hide code") { actions.hide(); true })
                         add(CustomAccessibilityAction("Edit") { actions.edit(); true })
                         add(CustomAccessibilityAction("Delete") { actions.delete(); true })
                     }
-                    onClick { actions.tap(); true }
+                    onClick { actions.copy(); true }
                 }
-                .combinedClickable(onClick = actions.tap, onLongClick = { menu = true }),
+                .combinedClickable(onClick = actions.copy, onLongClick = { menu = true }),
             colors = ListItemDefaults.colors(containerColor = tint),
-            leadingContent = { LetterTile(account.title) },
-            headlineContent = { Text(account.title) },
+            leadingContent = { Box(Modifier.clearAndSetSemantics {}) { LetterTile(account.title) } },
+            headlineContent = { Text(account.title, Modifier.clearAndSetSemantics {}) },
             supportingContent = {
-                Column {
+                Column(Modifier.clearAndSetSemantics {}) {
                     if (copied) {
                         // In place of the account line; the code stays readable.
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -845,9 +862,20 @@ private fun AccountRow(
                 }
             },
             trailingContent = {
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(if (hidden) "••• •••" else code?.display ?: "", style = codeRow(), color = MaterialTheme.colorScheme.primary)
-                    next?.let { Text("Next: ${it.display}", style = nextCode(), color = Halite.colors.textMuted) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.End) {
+                        Text(if (hidden) "••• •••" else code?.display ?: "", style = codeRow(), color = MaterialTheme.colorScheme.primary)
+                        next?.let { Text("Next: ${it.display}", style = nextCode(), color = Halite.colors.textMuted) }
+                    }
+                    if (hideCodes) {
+                        // Shows this code for 10 s; while shown, hides it early (components §10).
+                        IconButton(onClick = if (hidden) actions.show else actions.hide) {
+                            Icon(
+                                if (hidden) HaliteIcons.Eye else HaliteIcons.EyeSlash,
+                                contentDescription = if (hidden) "Show code for ${account.title}" else "Hide code for ${account.title}",
+                            )
+                        }
+                    }
                 }
             },
         )
@@ -1246,6 +1274,9 @@ private fun displayName(context: android.content.Context, uri: android.net.Uri):
         if (c.moveToFirst()) c.getString(0) else null
     }
 }.getOrNull()
+
+/** How long Show code shows a hidden code (vault.md §3). */
+private const val SHOW_CODE_MS = 10_000L
 
 /** How long a row says "Copied" (pattern 11). */
 private const val COPIED_MS = 2_000L
