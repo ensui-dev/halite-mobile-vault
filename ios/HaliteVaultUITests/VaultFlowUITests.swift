@@ -305,6 +305,28 @@ final class VaultFlowUITests: XCTestCase {
         app.textFields["Setup key"].typeText("krsx g5ct mvrx ezlu")
         app.navigationBars["Enter a setup key"].buttons["Add"].tap()
         XCTAssertTrue(app.staticTexts["Bank"].waitForExistence(timeout: 10))
+
+        // §10 at the largest accessibility size, codes hidden: the rows stack, with [Show] beside
+        // the code. Relaunched with both set, then back as it was.
+        app.terminate()
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "-hide-codes", "YES"]
+        app.launch()
+        if app.staticTexts["Halite Vault is locked"].waitForExistence(timeout: 5) { matchFace() }
+        // The backup banner comes first, its [Back up] under the sentence; then the rows.
+        let backUp = app.buttons["Back up"]
+        XCTAssertTrue(backUp.waitForExistence(timeout: 30), "unlocked, with the banner")
+        XCTAssertTrue(backUp.isHittable)
+        Thread.sleep(forTimeInterval: 2)   // the simulator's Face ID overlay fades out after the unlock
+        snapshot("9a-ax5-banner")
+        let show = reach(app.buttons["Show code for GitHub"], in: app)
+        XCTAssertTrue(show.isHittable, "codes hidden, [Show] beside the code")
+        snapshot("9a-ax5-rows")
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        if app.staticTexts["Halite Vault is locked"].waitForExistence(timeout: 5) { matchFace() }
+        XCTAssertTrue(app.staticTexts["Bank"].waitForExistence(timeout: 30))
+
         openSettings(app)
         reach(app.buttons["Check backup file"], in: app).tap()
         XCTAssertTrue(app.navigationBars["Check backup file"].waitForExistence(timeout: 5))

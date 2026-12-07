@@ -29,10 +29,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         var items: [UIApplicationShortcutItem] = []
         if ScannerView.available {
             items.append(UIApplicationShortcutItem(type: QuickActions.Action.scan.rawValue, localizedTitle: "Scan a QR code",
-                                                   localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: "qrcode.viewfinder")))
+                                                   localizedSubtitle: nil, icon: UIApplicationShortcutIcon(templateImageName: "QuickActionScan")))
         }
         items.append(UIApplicationShortcutItem(type: QuickActions.Action.search.rawValue, localizedTitle: "Search accounts",
-                                               localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: "magnifyingglass")))
+                                               localizedSubtitle: nil, icon: UIApplicationShortcutIcon(templateImageName: "QuickActionSearch")))
         application.shortcutItems = items
         return true
     }

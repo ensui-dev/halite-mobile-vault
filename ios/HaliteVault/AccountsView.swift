@@ -202,12 +202,8 @@ struct AccountsList: View {
     /// Pattern 4, warning (DM29): the faces or fingers changed since the last unlock. Once, until
     /// dismissed or locked.
     private var biometryBanner: some View {
-        HStack(spacing: 12) {
-            HaliteIconView(.warning, size: 20).foregroundStyle(colors.warning).accessibilityHidden(true)
-            Text("Face ID or Touch ID changed on this iPhone. If that wasn't you, change your passcode.")
-                .font(HaliteType.body)
-                .foregroundStyle(colors.warningSubtleOn)
-            Spacer(minLength: 8)
+        BannerLayout(icon: .warning, tint: colors.warning, textColor: colors.warningSubtleOn,
+                     text: "Face ID or Touch ID changed on this iPhone. If that wasn't you, change your passcode.") {
             Button("Dismiss") { model.dismissBiometryWarning() }
                 .buttonStyle(.halite(.quiet))
         }
@@ -216,12 +212,8 @@ struct AccountsList: View {
 
     /// Pattern 4, calm: changes that aren't in the backup yet.
     private var staleBanner: some View {
-        HStack(spacing: 12) {
-            HaliteIconView(.info, size: 20).foregroundStyle(colors.info).accessibilityHidden(true)
-            Text(Backup.staleSentence(notBackedUp: model.notBackedUp))
-                .font(HaliteType.body)
-                .foregroundStyle(colors.infoSubtleOn)
-            Spacer(minLength: 8)
+        BannerLayout(icon: .info, tint: colors.info, textColor: colors.infoSubtleOn,
+                     text: Backup.staleSentence(notBackedUp: model.notBackedUp)) {
             Button("Back up") { backingUp = true }
                 .buttonStyle(.halite(.quiet))
         }
@@ -448,4 +440,34 @@ struct AccountRow: View {
         }
         return parts.joined(separator: ", ")
     }
+}
+
+/// A banner's sentence with its action beside it, or under it at accessibility sizes (vault.md
+/// §10), where side by side would break the words a few letters to a line.
+private struct BannerLayout<Action: View>: View {
+    let icon: HaliteIcon
+    let tint: Color
+    let textColor: Color
+    let text: String
+    @ViewBuilder let action: Action
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) { glyph; sentence }
+                action
+            }
+        } else {
+            HStack(spacing: 12) {
+                glyph
+                sentence
+                Spacer(minLength: 8)
+                action
+            }
+        }
+    }
+
+    private var glyph: some View { HaliteIconView(icon, size: 20).foregroundStyle(tint).accessibilityHidden(true) }
+    private var sentence: some View { Text(text).font(HaliteType.body).foregroundStyle(textColor) }
 }
