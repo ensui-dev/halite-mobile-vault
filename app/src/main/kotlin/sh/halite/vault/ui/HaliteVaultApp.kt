@@ -200,6 +200,11 @@ fun HaliteVaultApp(vm: VaultHost) {
         Appearance.LIGHT -> false
         Appearance.DARK -> true
     }
+    // A shortcut tapped with no vault to open (welcome, key lost) just opens the app there.
+    val next by vm.openNext.collectAsState()
+    LaunchedEffect(state.phase, next) {
+        if (next != null && (state.phase == Phase.SETUP || state.phase == Phase.KEY_LOST)) vm.openedNext()
+    }
     CompositionLocalProvider(LocalAppPrefs provides prefs) {
         HaliteTheme(HaliteApp.VAULT, dark = dark) {
             when (state.phase) {
@@ -485,8 +490,19 @@ private fun Unlocked(vm: VaultHost) {
     // or the arrow closes it and clears the query. Kept across Edit and back, like the query.
     var searching by rememberSaveable { mutableStateOf(false) }
 
-    // The reminder was tapped: straight to the backup screen.
-    LaunchedEffect(Unit) { if (vm.takeOpenBackup()) route = Route.BACKUP }
+    // The reminder or an app shortcut was tapped (vault.md §9): its screen, now or once unlocked.
+    val next by vm.openNext.collectAsState()
+    LaunchedEffect(next) {
+        when (next ?: return@LaunchedEffect) {
+            sh.halite.vault.OpenNext.BACKUP -> route = Route.BACKUP
+            sh.halite.vault.OpenNext.SCAN -> route = Route.SCAN
+            sh.halite.vault.OpenNext.SEARCH -> {
+                route = Route.CODES
+                searching = true
+            }
+        }
+        vm.openedNext()
+    }
 
     // The first account: a backup is required now (D30), no way around it.
     if (state.backupNeed == BackupNeed.FIRST && route != Route.BACKUP) route = Route.BACKUP

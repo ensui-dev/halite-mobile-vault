@@ -85,6 +85,12 @@ class VaultUiTest {
 
     private class TestHost(override val model: AppModel) : VaultHost {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        /** Stands in for the reminder or an app shortcut opening the app (MainActivity's intents). */
+        val next = kotlinx.coroutines.flow.MutableStateFlow<OpenNext?>(null)
+        override val openNext: kotlinx.coroutines.flow.StateFlow<OpenNext?> = next
+        override fun openedNext() {
+            next.value = null
+        }
         override fun launch(block: suspend AppModel.() -> Unit) {
             scope.launch { model.block() }
         }
@@ -442,6 +448,36 @@ class VaultUiTest {
         compose.onNodeWithContentDescription("Turn off torch").assertIsDisplayed()
         compose.onNodeWithContentDescription("Turn off torch").performClick()
         compose.onNodeWithContentDescription("Turn on torch").assertIsDisplayed()
+    }
+
+    @Test fun shortcutsOpenTheirScreensWhileTheAppIsOpenAndBehindTheLock() {
+        twoAccounts()
+        // "Search accounts" while the app is open: the top bar becomes the search field.
+        host.next.value = OpenNext.SEARCH
+        compose.waitUntil(5_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(null, host.next.value)
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
+        // "Scan a QR code" while locked: the scanner once the unlock is through.
+        compose.runOnIdle { host.model.lock() }
+        host.next.value = OpenNext.SCAN
+        waitFor("Point the camera at the QR code")
+        assertEquals(Phase.UNLOCKED, host.model.state.value.phase)
+        compose.onNodeWithContentDescription("Cancel").performClick()
+        // The backup reminder takes the same way.
+        host.next.value = OpenNext.BACKUP
+        waitFor("Back up your accounts")
+    }
+
+    @Test fun theAppPublishesItsShortcuts() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        QuickActions.publish(context, hasCamera = true)
+        val all = androidx.core.content.pm.ShortcutManagerCompat.getDynamicShortcuts(context).sortedBy { it.rank }
+        assertEquals(listOf("Scan a QR code", "Search accounts"), all.map { it.shortLabel.toString() })
+        assertEquals(listOf(OpenNext.ACTION_SCAN, OpenNext.ACTION_SEARCH), all.map { it.intent.action })
+        assertTrue(all.all { it.intent.component?.className == MainActivity::class.java.name })
+        QuickActions.publish(context, hasCamera = false)
+        assertEquals(listOf("Search accounts"), androidx.core.content.pm.ShortcutManagerCompat.getDynamicShortcuts(context).map { it.shortLabel.toString() })
     }
 
     @Test fun theFirstBackupsOnlyWayOutDeletesTheAccount() {
