@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
 # The App Store screenshots (vault.md §12), on a Mac with Xcode:
-#   ios/scripts/app-store-screenshots.sh [output folder, default build/app-store-screenshots]
+#   ios/scripts/app-store-screenshots.sh [--size 6.9 | 6.3] [output folder]
 # Runs the AppStoreScreenshots UI test (a Debug build on a throwaway demo vault, never the real
-# one) on the 6.9" simulator in en-GB, light, default text size, status bar at 9:41 with full
-# signal and battery and no carrier, then composes each capture into a 1320 × 2868 PNG with its
-# caption (compose-app-store-screenshot.swift).
+# one) on the simulator for the size in en-GB, light, default text size, status bar at 9:41 with
+# full signal and battery and no carrier, then composes each capture into a PNG with its caption
+# (compose-app-store-screenshot.swift):
+#   6.9 (default): iPhone 17 Pro Max, 1320 × 2868, in build/app-store-screenshots;
+#   6.3: iPhone 17 Pro, 1206 × 2622 (App Store Connect's 6.1"/6.3" slot), in
+#        build/app-store-screenshots-6.3, the same layout scaled by 1206 / 1320.
 #
 # §12's frame 2 (the AutoFill sheet over Safari on birchcode.example) is dropped for the first
 # release: the simulator can't open birchcode.example without changing the Mac's name resolution.
 # The listing has four frames: 1, 3, 4 and 5.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-OUT=${1:-build/app-store-screenshots}
-NAME="iPhone 17 Pro Max"
+SIZE=6.9
+if [ "${1:-}" = --size ]; then SIZE=${2:?--size needs 6.9 or 6.3}; shift 2; fi
+case "$SIZE" in
+  6.9) NAME="iPhone 17 Pro Max"; OUT=${1:-build/app-store-screenshots} ;;
+  6.3) NAME="iPhone 17 Pro"; OUT=${1:-build/app-store-screenshots-6.3} ;;
+  *) echo "usage: $0 [--size 6.9 | 6.3] [output folder]" >&2; exit 64 ;;
+esac
 D=$(xcrun simctl list devices available | grep -m1 -F "$NAME (" | grep -oE "[0-9A-F-]{36}")
 [ -n "$D" ] || { echo "No $NAME simulator: add one in Xcode › Devices and Simulators." >&2; exit 1; }
 MASK=$(plutil -extract framebufferMask raw \
