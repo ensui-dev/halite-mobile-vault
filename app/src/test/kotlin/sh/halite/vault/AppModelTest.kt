@@ -116,6 +116,13 @@ class AppModelTest {
             repeat(mergeResult.added) { v.addLink("otpauth://totp/Merged$it:me?secret=JBSWY3DPEHPK3PXP".toByteArray()) }
             return mergeResult
         }
+        var checkedPassphrase: String? = null
+        override fun checkBackup(file: ByteArray, passphrase: ByteArray, against: OpenVault): Checked {
+            checkedPassphrase = String(passphrase)
+            if (checkedPassphrase == "wrong") throw CoreException.WrongPassphrase("That passphrase doesn't open this backup.")
+            return Checked(inBackup = 2, onPhone = against.accounts("").size, missing = 1)
+        }
+
         /** Called as the vault is deleted, to look at the model's state then. */
         var onDelete: () -> Unit = {}
         override fun delete() {
@@ -141,6 +148,34 @@ class AppModelTest {
         clock: () -> Long = { 1_000_000L },
         prompter: Prompter = confirm,
     ) = AppModel(store, guard, prompter, Dispatchers.Unconfined, clock, reminders)
+
+    @Test fun checkingABackupChangesNothingAndWipesThePassphrase() = runTest {
+        val store = FakeStore()
+        val reminders = FakeReminders()
+        val m = model(store, FakeGuard(), reminders)
+        m.setup()
+        m.addLink("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP".toByteArray())
+        val before = reminders.s
+        val pass = "correct horse".toByteArray()
+        val r = m.checkBackup("file".toByteArray(), pass).getOrThrow()
+        assertEquals(Checked(inBackup = 2, onPhone = 1, missing = 1), r)
+        assertEquals("correct horse", store.checkedPassphrase)
+        assertTrue("the passphrase is wiped", pass.all { it == 0.toByte() })
+        assertEquals("the reminder doesn't count it as a backup", before, reminders.s)
+        // The core's error, by kind, for the damaged-copy hint as on Restore.
+        assertTrue(m.checkBackup("file".toByteArray(), "wrong".toByteArray()).exceptionOrNull() is CoreException.WrongPassphrase)
+    }
+
+    @Test fun checkedSaysWhatTheBackupLacks() {
+        assertEquals("This backup opens with that passphrase.", Checked(12, 12, 0).title)
+        assertEquals("It has all 12 accounts on this phone.", Checked(12, 12, 0).detail)
+        assertEquals("It has the account on this phone.", Checked(3, 1, 0).detail)
+        assertEquals("3 accounts on this phone aren't in it.", Checked(9, 12, 3).detail)
+        assertEquals("1 account on this phone isn't in it.", Checked(11, 12, 1).detail)
+        assertEquals("It has 12 accounts. There are none on this phone to compare with.", Checked(12, 0, 0).detail)
+        assertEquals("It has 1 account. There are none on this phone to compare with.", Checked(1, 0, 0).detail)
+        assertEquals("This backup has no accounts.", Checked(0, 3, 3).detail)
+    }
 
     @Test fun startingOverGoesStraightToSetup() = runTest {
         val store = FakeStore()

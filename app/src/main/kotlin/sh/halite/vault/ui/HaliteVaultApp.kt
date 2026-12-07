@@ -141,7 +141,7 @@ import kotlinx.coroutines.launch
 
 /** Screens inside the unlocked vault. */
 
-private enum class Route { CODES, ADD, SCAN, KEY, EDIT, BACKUP, SETTINGS, RESTORE, LICENCES, LICENCE }
+private enum class Route { CODES, ADD, SCAN, KEY, EDIT, BACKUP, SETTINGS, RESTORE, CHECK, LICENCES, LICENCE }
 
 /** type.code.row (tokens; owner W-S8-4): codes in list rows, titleLarge in the default font, semibold, tabular figures. */
 @Composable
@@ -502,10 +502,12 @@ private fun Unlocked(vm: VaultHost) {
             vm,
             onBackup = { route = Route.BACKUP },
             onRestore = { route = Route.RESTORE },
+            onCheck = { route = Route.CHECK },
             onLicences = { route = Route.LICENCES },
             onDone = { route = Route.CODES },
         )
         Route.RESTORE -> return RestoreScreen(vm, merging = true, onDone = { route = Route.CODES }) { route = Route.SETTINGS }
+        Route.CHECK -> return CheckBackupScreen(vm, onBackup = { route = Route.BACKUP }) { route = Route.SETTINGS }
         Route.LICENCES -> return LicencesScreen(onOpen = { licence = it.name; route = Route.LICENCE }, onBack = { route = Route.SETTINGS })
         Route.LICENCE -> return LicenceScreen(licence, onBack = { route = Route.LICENCES })
         Route.CODES -> {}
@@ -1457,6 +1459,87 @@ private fun ReminderOffer(onTurnOn: () -> Unit, onNotNow: () -> Unit) {
 }
 
 /**
+ * Check backup file (vault.md §7a, DM29): opens a backup with its passphrase and says whether it
+ * has every account on this phone. Nothing here changes. File, passphrase, errors and the
+ * damaged-copy hint work as on Restore (§7).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CheckBackupScreen(vm: VaultHost, onBackup: () -> Unit, onDone: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var file by remember { mutableStateOf<ByteArray?>(null) }
+    var chosen by remember { mutableStateOf<String?>(null) }
+    var passphrase by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val hint = remember { sh.halite.vault.RestoreHint() }
+    var showHint by remember { mutableStateOf(false) }
+    var working by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<sh.halite.vault.Checked?>(null) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            file = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            error = if (file == null) "That file couldn't be read." else null
+            chosen = if (file == null) null else chosenFile(context, uri)
+            hint.fileChosen()
+            showHint = false
+        }
+    }
+    BackHandler(onBack = onDone)
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { ScreenTitle("Check backup file") },
+            navigationIcon = { IconButton(onClick = onDone) { Icon(HaliteIcons.ArrowLeft, "Back") } },
+        )
+    }) { pad ->
+        Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            result?.let { r ->
+                Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                    Text(r.title, style = MaterialTheme.typography.titleMedium)
+                    Text(r.detail)
+                }
+                if (r.missing > 0) {
+                    Button(onClick = onBackup, modifier = Modifier.fillMaxWidth()) { Text("Back up now") }
+                    SecondaryButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+                } else {
+                    Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+                }
+                return@Column
+            }
+            Text("Choose a backup file, then enter its passphrase. Nothing on this phone changes.")
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SecondaryButton(onClick = { pick.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (file == null) "Choose backup file" else "Choose another file")
+                }
+                chosen?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = Halite.colors.textMuted, modifier = Modifier.padding(horizontal = 4.dp))
+                }
+            }
+            PassphraseField(value = passphrase, onChange = { passphrase = it }, label = "Passphrase", supporting = null)
+            error?.let { StatusText(it) }
+            if (showHint) {
+                Text(sh.halite.vault.RestoreHint.SENTENCE, style = MaterialTheme.typography.bodyMedium, color = Halite.colors.textMuted)
+            }
+            Button(
+                enabled = file != null && passphrase.isNotEmpty() && !working,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    working = true
+                    error = null
+                    showHint = false
+                    scope.launch {
+                        vm.model.checkBackup(file!!, passphrase.toByteArray())
+                            .onSuccess { passphrase = ""; result = it }
+                            .onFailure { error = it.message; showHint = hint.failed(it) }
+                        working = false
+                    }
+                },
+            ) { Text(if (working) "Checking…" else "Check") }
+        }
+    }
+}
+
+/**
  * A chosen backup file as the Restore screen names it: "halite-backup-2026-12-01.halb · 1 December
  * 2026", from what the picker says; the name alone when it gives no date.
  */
@@ -1532,7 +1615,7 @@ private fun PassphraseField(value: String, onChange: (String) -> Unit, label: St
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () -> Unit, onLicences: () -> Unit, onDone: () -> Unit) {
+private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () -> Unit, onCheck: () -> Unit, onLicences: () -> Unit, onDone: () -> Unit) {
     val state by vm.model.state.collectAsState()
     var confirmDeleteAll by remember { mutableStateOf(false) }
     Scaffold(topBar = {
@@ -1578,6 +1661,12 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
             WarningNote(
                 "Removing this phone's screen lock deletes the key to your accounts. Before you remove it, check that your backup file is up to date and that you know its passphrase.",
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            // vault.md §7a (DM29): so checking the backup is something people can do.
+            ListItem(
+                headlineContent = { Text("Check backup file") },
+                supportingContent = { Text("Opens a backup with its passphrase, without changing anything here.") },
+                modifier = Modifier.clickable(role = Role.Button, onClick = onCheck),
             )
             var reminders by remember { mutableStateOf(vm.model.remindersEnabled) }
             val context = LocalContext.current
