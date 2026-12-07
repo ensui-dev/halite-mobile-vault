@@ -18,6 +18,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.onRoot
@@ -189,8 +194,12 @@ class VaultUiTest {
         compose.onRoot().tryPerformAccessibilityChecks()
         until { compose.onAllNodesWithContentDescription("Copied").fetchSemanticsNodes().isEmpty() }
 
+        // A long press opens the row's menu (vault.md §3): Copy code, Edit, Delete….
+        compose.onNodeWithContentDescription("GitHub, me@example.net, code", substring = true).performTouchInput { longClick() }
+        waitFor("Delete…")
+        compose.onNodeWithText("Copy code").assertIsDisplayed()
+        compose.onRoot().tryPerformAccessibilityChecks()
         compose.onNodeWithText("Edit").performClick()
-        compose.onNodeWithContentDescription("Edit GitHub, me@example.net").performClick()
         compose.onNodeWithText("GitHub").performTextReplacement("GitHub Work")
         compose.onNodeWithText("Save").performClick()
         waitForRow("GitHub Work")
@@ -200,6 +209,47 @@ class VaultUiTest {
         // The locked screen asks at once; the stand-in prompt confirms, so it opens again.
         waitForRow("GitHub Work")
         assertEquals(Phase.UNLOCKED, host.model.state.value.phase)
+    }
+
+    /** Two accounts, backed up, on the Accounts screen. */
+    private fun twoAccounts() {
+        setUpWithAnAccount()
+        waitFor("Back up your accounts")
+        compose.runOnIdle { host.model.backupDone() }
+        until { compose.onAllNodesWithContentDescription("Cancel").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Cancel").performClick()
+        waitForRow("GitHub, me@example.net")
+        compose.runOnIdle { host.model.addLink(forge.toByteArray()); host.model.highlightShown() }
+        waitForRow("Forge, ops@example.net")
+    }
+
+    @Test fun rowsSwipeToEditAndDeleteFromTheirMenu() {
+        twoAccounts()
+        // TalkBack gets the menu as actions on the row's one sentence.
+        val row = compose.onNodeWithContentDescription("Forge, ops@example.net, code", substring = true)
+        val labels = row.fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions)?.map { it.label }
+        assertEquals(listOf("Copy code", "Edit", "Delete"), labels)
+
+        // A swipe toward the start reveals Edit, which stays until tapped.
+        row.performTouchInput { swipeLeft() }
+        until { compose.onAllNodes(hasText("Edit") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onRoot().tryPerformAccessibilityChecks()
+        compose.onNode(hasText("Edit") and hasClickAction()).performClick()
+        waitFor("Edit account")
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitForRow("Forge, ops@example.net")
+
+        // Delete… asks first, naming the account; Cancel keeps it.
+        compose.onNodeWithContentDescription("Forge, ops@example.net, code", substring = true).performTouchInput { longClick() }
+        compose.onNodeWithText("Delete…").performClick()
+        waitFor("Delete Forge (ops@example.net)?")
+        compose.onNodeWithText("Cancel").performClick()
+        waitForRow("Forge, ops@example.net")
+        compose.onNodeWithContentDescription("Forge, ops@example.net, code", substring = true).performTouchInput { longClick() }
+        compose.onNodeWithText("Delete…").performClick()
+        compose.onNodeWithText("Delete Forge").performClick()
+        until { rows("Forge, ops@example.net").isEmpty() }
+        waitForRow("GitHub, me@example.net")
     }
 
     @Test fun theFirstBackupsOnlyWayOutDeletesTheAccount() {
