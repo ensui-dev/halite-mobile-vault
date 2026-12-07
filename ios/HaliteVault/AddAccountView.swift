@@ -36,9 +36,13 @@ struct AddAccountView: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .font(HaliteType.mono)
+                        // Fills the field only (§4): the person sees the link, then taps [Add].
                         PasteButton(payloadType: String.self) { strings in
                             guard let s = strings.first else { return }
-                            Task { @MainActor in add(s) }
+                            Task { @MainActor in
+                                link = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                                linkError = nil
+                            }
                         }
                         .labelStyle(.iconOnly)
                         // System-drawn, so HaliteButtonStyle can't apply. It stays filled with the

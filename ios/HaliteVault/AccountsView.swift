@@ -293,7 +293,8 @@ struct AccountsList: View {
                 }
             }
             .accessibilityAction(named: "Edit") { editing = account }
-            .accessibilityAction(named: "Delete…") { deleting = account }
+            // Action names drop the menu's ellipsis (§3).
+            .accessibilityAction(named: "Delete") { deleting = account }
             .listRowBackground(model.highlighted.contains(account.id) ? colors.accentSubtle : Color.clear)
             // Pattern 14: `accent.subtle` fading over 2 s, decelerating (`motion.highlight`); with
             // reduced motion it stays 2 s, then clears in a 100 ms colour change.

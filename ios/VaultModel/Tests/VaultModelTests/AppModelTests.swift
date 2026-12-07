@@ -10,10 +10,14 @@ final class FakeGuard: KeyGuard, @unchecked Sendable {
     var unwrapError: KeyGuardError?
     var biometryChanged = false
     var reasons: [String] = []
+    var createError: Error?
 
     func availability() -> Availability { available }
     func keyExists() -> Bool { hasKey }
-    func createKey() throws { hasKey = true }
+    func createKey() throws {
+        if let createError { throw createError }
+        hasKey = true
+    }
     func deleteKey() { hasKey = false }
     func wrap(_ dataKey: Data) throws -> Data { Data(dataKey.reversed()) }
     func unwrap(_ wrapped: Data, reason: String) throws -> Unwrapped {
@@ -165,6 +169,22 @@ final class AppModelTests: XCTestCase {
         keys.available = .noPasscode
         XCTAssertFalse(m.passcodeReady(), "Restore goes through it too")
         XCTAssertTrue(m.needsPasscode)
+    }
+
+    func testAKeySetupFailureSaysTryAgain() async {
+        struct EnclaveRefused: Error {}
+        keys.createError = EnclaveRefused()
+        let m = model()
+        await m.setup()
+        XCTAssertEqual(m.phase, .setup)
+        XCTAssertEqual(m.status, KeySetup.failed)
+        keys.available = .unavailable
+        keys.createError = nil
+        await m.setup()
+        XCTAssertEqual(m.status, KeySetup.failed, "no Secure Enclave says the same")
+        keys.available = .ready
+        await m.setup()
+        XCTAssertNil(m.status, "Try again works once the key can be made")
     }
 
     func testTheNextCodeShowsInTheLastFiveSeconds() async {

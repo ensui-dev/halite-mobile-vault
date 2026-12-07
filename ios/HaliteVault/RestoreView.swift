@@ -121,7 +121,7 @@ struct RestoreView: View {
         } catch {
             file = nil
             fileLine = nil
-            self.error = "That file couldn't be read."
+            self.error = "That file couldn't be read. Try choosing it again."
         }
     }
 

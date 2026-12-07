@@ -109,7 +109,10 @@ struct WelcomeView: View {
                         text: "Halite Vault keeps your two-factor codes in an encrypted vault on this phone. Opening it needs Face ID, Touch ID or your passcode.",
                         detail: "After your first account, you'll save an encrypted backup. It's the only way back if you remove this iPhone's passcode.",
                         status: model.status) {
-            Button { Task { await model.setup() } } label: { Text("Get started").frame(maxWidth: .infinity) }
+            // After a key setup failure, the same action as [Try again] (§1).
+            Button { Task { await model.setup() } } label: {
+                Text(model.status == KeySetup.failed ? "Try again" : "Get started").frame(maxWidth: .infinity)
+            }
                 .buttonStyle(.halite(.primary))
                 .disabled(model.busy)
             Button { if model.passcodeReady() { restoring = true } } label: { Text("Restore from backup file").frame(maxWidth: .infinity) }

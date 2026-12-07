@@ -173,11 +173,11 @@ public final class AppModel {
         case .noPasscode:
             needsPasscode = true
             throw KeyGuardError.cancelled
-        case .unavailable: throw ModelError.message("This iPhone can't protect a key with Face ID, Touch ID or a passcode.")
+        case .unavailable: throw ModelError.message(KeySetup.failed)
         }
         let g = guardKey, s = SendableStore(store)
         let v = try await Task.detached {
-            try g.createKey()
+            do { try g.createKey() } catch { throw ModelError.message(KeySetup.failed) }
             var key = try s.store.newDataKey()
             defer { key.resetBytes(in: 0..<key.count) }
             let wrapped = try g.wrap(key)
