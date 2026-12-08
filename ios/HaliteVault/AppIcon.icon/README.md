@@ -3,15 +3,15 @@
 Halite Vault's app icon, as an Icon Composer document (iOS 26 builds the light, dark, tinted and
 clear icons from it).
 
-The four SVGs in `Assets/` are the design's working "va" mark, copied unchanged from the design
-repository, `ux/web` branch, `web/proposals/marks/working/svg/` at commit
-`c142739328c4b50ead7f82637c35a2d4bda3a8ef`:
+The four SVGs in `Assets/` are the approved "glyph in the cube" mark (MARKS-5), copied unchanged from
+the design repository, `ux/web` branch, `web/proposals/marks/working/ios/` at commit
+`a9cab1c128670c227a19f429fe2d8323d041fdd0`, renamed to the names this document has always used:
 
-| Layer | Light | Dark |
-|---|---|---|
-| Glyph (front) | `vault-foreground.svg` | `vault-foreground-dark.svg` |
-| Tile (back) | `vault-background.svg` | `vault-background-dark.svg` |
+| Layer | Light | Dark | Source |
+|---|---|---|---|
+| Cube (front: the faces and the glyph, the window transparent) | `vault-foreground.svg` | `vault-foreground-dark.svg` | `vault-1024-foreground(-dark).svg` |
+| Tile (back: the accent fill) | `vault-background.svg` | `vault-background-dark.svg` | `vault-1024-background(-dark).svg` |
 
-The SVGs are 108 × 108 (the shared mark grid); `icon.json` scales them by 1024 / 108 to fill the
-icon. A final mark later is a file swap: replace the four SVGs with the same names and grid.
-Tinted and clear are derived by the system from the layers.
+The SVGs draw the 108 × 108 mark grid at 1024 × 1024, so `icon.json` places them at scale 1: the whole
+grid fills the icon. The front group keeps the system's glass, so it treats the cube as one object; the
+tile has none. Tinted and clear are derived by the system from the layers.
