@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-      The system splash (Android 12+): the adaptive icon on surface.page. No icon background
-      colour, so the mark's flat tile shows as designed (D25).
+      The system splash (Android 12+): the adaptive icon's foreground on the mark's tile (the
+      accent), in the splash's own circle, with the window on surface.page (the marks handover,
+      round 5). Android has no dark icon, so the tile is the accent in both themes.
     -->
     <style name="Theme.HaliteVault" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/surface_page</item>
         <item name="android:windowSplashScreenBackground">@color/surface_page</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/ic_launcher_background</item>
     </style>
 </resources>
