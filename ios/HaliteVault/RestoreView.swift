@@ -89,7 +89,7 @@ struct RestoreView: View {
             }
             if let message = error ?? (tried && !working ? model.status : nil) {
                 Section {
-                    Text(message).foregroundStyle(colors.danger)
+                    StatusLine(text: message)
                     if error != nil, let hint = model.restoreHint {
                         Text(hint).font(HaliteType.detail).foregroundStyle(colors.textMuted)
                     }
@@ -97,7 +97,9 @@ struct RestoreView: View {
             }
             Section {
                 Button { restore() } label: {
-                    Text(checking ? (working ? "Checking…" : "Check") : working || model.busy ? "Restoring…" : "Restore")
+                    // §1: after the restore's new key couldn't be made, "Try again".
+                    Text(checking ? (working ? "Checking…" : "Check") : working || model.busy ? "Restoring…"
+                         : tried && model.status == KeySetup.failed ? "Try again" : "Restore")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.halite(file == nil ? .secondary : .primary))

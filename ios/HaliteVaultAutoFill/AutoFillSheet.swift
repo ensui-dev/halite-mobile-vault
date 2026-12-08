@@ -95,11 +95,7 @@ struct AutoFillSheet: View {
             Text(text).foregroundStyle(title == nil ? colors.textMuted : colors.textDefault)
             if let status {
                 // §2's line: danger with the error glyph (pattern 4), announced once.
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    HaliteIconView(.xDiamondFill, size: 20).accessibilityHidden(true)
-                    Text(status)
-                }
-                .foregroundStyle(colors.danger)
+                StatusLine(text: status)
                 .onAppear { announce(status) }
                 .onChange(of: status) { _, s in announce(s) }
             }
@@ -155,7 +151,7 @@ struct AutoFillSheet: View {
                 }
             }
             if let error {
-                Section { Text(error).foregroundStyle(colors.danger) }
+                Section { StatusLine(text: error) }
             }
         }
         .searchable(text: $search)
@@ -206,7 +202,7 @@ struct AutoFillSheet: View {
                 .font(HaliteType.titleSection)
                 .accessibilityAddTraits(.isHeader)
             if let error {
-                Text(error).foregroundStyle(colors.danger)
+                StatusLine(text: error)
             }
             Spacer()
             Button {

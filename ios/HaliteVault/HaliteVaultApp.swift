@@ -250,11 +250,7 @@ struct CenteredMessage<Buttons: View>: View {
             }
             if let status {
                 // Pattern 4: danger with the error glyph, never colour alone; announced once.
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    HaliteIconView(.xDiamondFill, size: 20).accessibilityHidden(true)
-                    Text(status).font(HaliteType.body).multilineTextAlignment(.center)
-                }
-                .foregroundStyle(colors.danger)
+                StatusLine(text: status, alignment: .center)
                 .onAppear { announceOnce(status) }
                 .onChange(of: status) { _, s in announceOnce(s) }
             }

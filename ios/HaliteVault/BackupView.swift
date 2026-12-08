@@ -70,7 +70,7 @@ struct BackupView: View {
                 }
                 PassphraseField(label: "Passphrase again", text: $form.again)
                 if form.mismatch {
-                    Text("The two passphrases don't match.").font(HaliteType.detail).foregroundStyle(colors.danger)
+                    StatusLine(text: "The two passphrases don't match.", font: HaliteType.detail)
                 }
             }
             .disabled(working)
@@ -85,7 +85,7 @@ struct BackupView: View {
                     .textCase(nil)
             }
             if let error {
-                Section { Text(error).foregroundStyle(colors.danger) }
+                Section { StatusLine(text: error) }
             }
             Section {
                 VStack(spacing: 12) {

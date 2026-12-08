@@ -51,7 +51,7 @@ struct AddAccountView: View {
                         .tint(colors.swipeTint(.primary, dark: mode.isDark))
                     }
                     if let linkError {
-                        Text(linkError).font(HaliteType.detail).foregroundStyle(colors.danger)
+                        StatusLine(text: linkError, font: HaliteType.detail)
                     }
                     Button("Add") { add(link) }
                         .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -126,7 +126,7 @@ struct EnterKeyView: View {
             } footer: {
                 // The hint, which an error replaces while it's shown (§4, pattern 4).
                 if let error {
-                    Text(error).foregroundStyle(colors.danger)
+                    StatusLine(text: error, font: .footnote)
                 } else {
                     Text("Spaces don't matter.")
                 }

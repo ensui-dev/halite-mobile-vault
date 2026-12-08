@@ -85,7 +85,7 @@ struct AccountView: View {
                     .autocorrectionDisabled()
                     .onChange(of: name) { error = nil }
                 if let error {
-                    Text(error).font(HaliteType.detail).foregroundStyle(colors.danger)
+                    StatusLine(text: error, font: HaliteType.detail)
                 }
             }
             // vault.md §5: after Account; the core's sentence under the field when it can't be one.
@@ -97,7 +97,7 @@ struct AccountView: View {
                     .autocorrectionDisabled()
                     .onChange(of: website) { websiteError = nil }
                 if let websiteError {
-                    Text(websiteError).font(HaliteType.detail).foregroundStyle(colors.danger)
+                    StatusLine(text: websiteError, font: HaliteType.detail)
                 }
             } footer: {
                 Text("Halite Vault suggests this account's codes on this website, for example github.com.")
