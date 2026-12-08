@@ -157,6 +157,10 @@ final class VaultFlowUITests: XCTestCase {
         app.buttons["Lock now"].tap()
         XCTAssertTrue(app.staticTexts["Halite Vault is locked"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Unlock with Face ID or your passcode."].exists, "pattern 17's iOS sentence")
+        // §2: after Lock now there's no prompt by itself; it waits for [Unlock].
+        sleep(2)
+        XCTAssertTrue(app.buttons["Unlock"].isHittable, "no system prompt over the Locked screen")
+        app.buttons["Unlock"].tap()
         matchFace()
         XCTAssertTrue(app.staticTexts["GitHub"].waitForExistence(timeout: 30), "unlocked with Face ID, the account is back")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label MATCHES 'Codes change in [0-9]+ seconds'")).firstMatch.exists,

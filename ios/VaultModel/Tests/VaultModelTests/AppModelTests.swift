@@ -11,6 +11,7 @@ final class FakeGuard: KeyGuard, @unchecked Sendable {
     var biometryChanged = false
     var reasons: [String] = []
     var createError: Error?
+    var wrapError: Error?
 
     func availability() -> Availability { available }
     func keyExists() -> Bool { hasKey }
@@ -19,7 +20,10 @@ final class FakeGuard: KeyGuard, @unchecked Sendable {
         hasKey = true
     }
     func deleteKey() { hasKey = false }
-    func wrap(_ dataKey: Data) throws -> Data { Data(dataKey.reversed()) }
+    func wrap(_ dataKey: Data) throws -> Data {
+        if let wrapError { throw wrapError }
+        return Data(dataKey.reversed())
+    }
     func unwrap(_ wrapped: Data, reason: String) throws -> Unwrapped {
         reasons.append(reason)
         if let e = unwrapError { throw e }
@@ -97,6 +101,71 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(m.phase, .locked)
         XCTAssertNil(m.status)
         XCTAssertFalse(m.busy)
+    }
+
+    func testNotInteractiveIsSilentAndTheAutomaticPromptIsDueAgain() async {
+        await model().setup()
+        let m = model()
+        keys.unwrapError = .notInteractive
+        let again = await m.autoUnlock()
+        XCTAssertTrue(again, "tried again shortly")
+        XCTAssertEqual(m.phase, .locked)
+        XCTAssertNil(m.status, "never the system's text")
+        keys.unwrapError = nil
+        keys.hasKey = true
+        let none = await m.autoUnlock()
+        XCTAssertFalse(none)
+        XCTAssertEqual(m.phase, .unlocked)
+    }
+
+    func testTheAutomaticPromptAsksOncePerReturnNotAfterACancel() async {
+        await model().setup()
+        let m = model()
+        keys.reasons = []
+        keys.unwrapError = .cancelled
+        await m.autoUnlock()
+        XCTAssertEqual(keys.reasons.count, 1, "at launch")
+        // The prompt's own dismissal makes the app active again: no second prompt.
+        await m.autoUnlock()
+        XCTAssertEqual(keys.reasons.count, 1, "no loop after a cancel")
+        // Away and back: a return, so it asks again.
+        m.onBackground()
+        m.onForeground()
+        await m.autoUnlock()
+        XCTAssertEqual(keys.reasons.count, 2)
+    }
+
+    func testLockNowWaitsForUnlockUntilTheNextReturn() async {
+        await model().setup()
+        let m = model()
+        await m.autoUnlock()
+        XCTAssertEqual(m.phase, .unlocked)
+        m.onBackground()
+        m.onForeground()
+        m.lock()
+        keys.reasons = []
+        await m.autoUnlock()
+        XCTAssertEqual(keys.reasons.count, 0, "after Lock now it waits for [Unlock]")
+        XCTAssertEqual(m.phase, .locked)
+        m.onBackground()
+        m.onForeground()
+        await m.autoUnlock()
+        XCTAssertEqual(keys.reasons.count, 1, "the next return prompts by itself")
+        XCTAssertEqual(m.phase, .unlocked)
+    }
+
+    func testUnlockFailedShowsVaultsLineAndClearsOnTheNextTry() async {
+        await model().setup()
+        let m = model()
+        keys.unwrapError = .unlockFailed
+        await m.unlock()
+        XCTAssertEqual(m.phase, .locked)
+        XCTAssertEqual(m.status, "Halite Vault couldn't unlock. Try again, and if it keeps failing, restart your iPhone.")
+        keys.unwrapError = nil
+        keys.hasKey = true
+        await m.unlock()
+        XCTAssertEqual(m.phase, .unlocked)
+        XCTAssertNil(m.status)
     }
 
     func testRemovingThePasscodeMeansTheKeyIsLost() async {
@@ -204,6 +273,19 @@ final class AppModelTests: XCTestCase {
         keys.available = .ready
         await m.setup()
         XCTAssertNil(m.status, "Try again works once the key can be made")
+    }
+
+    func testAWrapFailureSaysTheSameNeverTheSystemsText() async {
+        keys.wrapError = NSError(domain: NSOSStatusErrorDomain, code: -25293,
+                                 userInfo: [NSLocalizedDescriptionKey: "System words."])
+        let m = model()
+        await m.setup()
+        XCTAssertEqual(m.phase, .setup)
+        XCTAssertEqual(m.status, KeySetup.failed)
+        keys.wrapError = nil
+        await m.setup()
+        XCTAssertNil(m.status)
+        XCTAssertEqual(m.phase, .unlocked)
     }
 
     func testTheNextCodeShowsInTheLastFiveSeconds() async {

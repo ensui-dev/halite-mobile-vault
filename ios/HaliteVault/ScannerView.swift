@@ -75,9 +75,7 @@ struct ScannerView: View {
                             .foregroundStyle(colors.textDefault)
                     }
                     if let error {
-                        Text(error)
-                            .font(HaliteType.body)
-                            .foregroundStyle(colors.danger)
+                        StatusLine(text: error, alignment: .center)
                     }
                 }
                 .multilineTextAlignment(.center)

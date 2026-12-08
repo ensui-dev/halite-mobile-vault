@@ -53,7 +53,8 @@ struct RestoreView: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [.haliteBackup, .data]) { result in
             switch result {
             case .success(let url): read(url)
-            case .failure(let e): error = e.localizedDescription
+            // §7: never the system's text; the picker failing is the file not being readable.
+            case .failure: error = unreadableFile
             }
         }
     }
@@ -88,7 +89,7 @@ struct RestoreView: View {
             }
             if let message = error ?? (tried && !working ? model.status : nil) {
                 Section {
-                    Text(message).foregroundStyle(colors.danger)
+                    StatusLine(text: message)
                     if error != nil, let hint = model.restoreHint {
                         Text(hint).font(HaliteType.detail).foregroundStyle(colors.textMuted)
                     }
@@ -96,7 +97,9 @@ struct RestoreView: View {
             }
             Section {
                 Button { restore() } label: {
-                    Text(checking ? (working ? "Checking…" : "Check") : working || model.busy ? "Restoring…" : "Restore")
+                    // §1: after the restore's new key couldn't be made, "Try again".
+                    Text(checking ? (working ? "Checking…" : "Check") : working || model.busy ? "Restoring…"
+                         : tried && model.status == KeySetup.failed ? "Try again" : "Restore")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.halite(file == nil ? .secondary : .primary))
@@ -121,7 +124,7 @@ struct RestoreView: View {
         } catch {
             file = nil
             fileLine = nil
-            self.error = "That file couldn't be read. Try choosing it again."
+            self.error = unreadableFile
         }
     }
 
@@ -192,3 +195,6 @@ struct RestoreView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+/// §7: the file can't be opened at all (no access, not downloaded), or the picker failed.
+private let unreadableFile = "That file couldn't be read. Try choosing it again."

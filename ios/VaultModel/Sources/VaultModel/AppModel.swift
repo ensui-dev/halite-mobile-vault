@@ -63,6 +63,9 @@ public final class AppModel {
     @ObservationIgnored private var autoFillSync: Task<Void, Never>?
     @ObservationIgnored private var vault: OpenVault?
     @ObservationIgnored private var leftAt: Date?
+    /// Pattern 17: the Locked screen prompts by itself once per return (at launch, and after the
+    /// app was in the background), not again after a cancel, so it never loops.
+    @ObservationIgnored private var autoUnlockDue = true
 
     public init(store: Store, guard guardKey: KeyGuard, reminders: ReminderStore = MemoryReminderStore(),
                 autoFill: AutoFillIdentities = NoAutoFill(), flags: SharedFlags = MemoryFlags(),
@@ -136,6 +139,7 @@ public final class AppModel {
         phase = .unlocked
         status = nil
         lockedAfterAway = false
+        autoUnlockDue = false
         query = ""
         highlighted = []
         // Once per unlock, the system's list is brought up to date whatever it held.
@@ -147,6 +151,11 @@ public final class AppModel {
         busy = false
         switch error {
         case KeyGuardError.cancelled: status = nil
+        // Asked for before the app could show the prompt: nothing to show, and the automatic
+        // prompt is due again.
+        case KeyGuardError.notInteractive:
+            status = nil
+            autoUnlockDue = true
         case KeyGuardError.noKey:
             phase = .keyLost
             status = describe(error)
@@ -176,12 +185,22 @@ public final class AppModel {
         case .unavailable: throw ModelError.message(KeySetup.failed)
         }
         let g = guardKey, s = SendableStore(store)
+        // §1 (ux/mobile 33fdc21): every setup failure but the missing passcode is "couldn't set up
+        // its key", including the Secure Enclave failing to wrap the data key; never the system's
+        // text. Building the vault keeps the core's own sentences (a restore's are its §7 lines).
         let v = try await Task.detached {
-            do { try g.createKey() } catch { throw ModelError.message(KeySetup.failed) }
-            var key = try s.store.newDataKey()
+            let failed = ModelError.message(KeySetup.failed)
+            do { try g.createKey() } catch { throw failed }
+            var key: Data
+            do { key = try s.store.newDataKey() } catch { throw failed }
             defer { key.resetBytes(in: 0..<key.count) }
-            let wrapped = try g.wrap(key)
-            return SendableVault(try build(s.store, key, wrapped))
+            let wrapped: Data
+            do { wrapped = try g.wrap(key) } catch { throw failed }
+            do {
+                return SendableVault(try build(s.store, key, wrapped))
+            } catch let e where !(e is CoreError) {
+                throw failed
+            }
         }.value
         opened(v.vault)
     }
@@ -224,8 +243,24 @@ public final class AppModel {
         }
     }
 
+    /// The Locked screen's own prompt, called once the app is active: unlocks if a prompt is due
+    /// (see autoUnlockDue). True if it should be tried again shortly, because the system said the
+    /// app couldn't show a prompt yet.
+    @discardableResult
+    public func autoUnlock() async -> Bool {
+        guard phase == .locked, autoUnlockDue, !busy else { return false }
+        autoUnlockDue = false
+        await unlock()
+        return phase == .locked && autoUnlockDue
+    }
+
     /// Locks: the core wipes the key and the accounts; nothing stays on screen.
-    public func lock() { lock(afterAway: false) }
+    /// "Lock now" (and the AutoFill sheet's end): no prompt by itself, since the person just chose to
+    /// lock (§2, ux/mobile 33fdc21); it waits for [Unlock] until the next return.
+    public func lock() {
+        lock(afterAway: false)
+        autoUnlockDue = false
+    }
 
     private func lock(afterAway: Bool) {
         vault?.lock()
@@ -508,6 +543,8 @@ public final class AppModel {
     /// The app left the screen.
     public func onBackground() {
         if leftAt == nil { leftAt = now() }
+        // Coming back is a return: a locked vault prompts by itself again.
+        autoUnlockDue = true
     }
 
     /// The app is back: locks if it was away at least `autoLockAfter`. True if it locked.
@@ -525,7 +562,7 @@ public final class AppModel {
             do {
                 if try v.reloadIfChanged() { refresh() }
             } catch {
-                lock()
+                lock(afterAway: false)
                 return true
             }
         }

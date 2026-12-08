@@ -2,7 +2,7 @@
   "fill" : "none",
   "groups" : [
     {
-      "name" : "Glyph",
+      "name" : "Cube",
       "layers" : [
         {
           "name" : "vault-foreground",
@@ -10,7 +10,7 @@
             { "value" : "vault-foreground.svg" },
             { "appearance" : "dark", "value" : "vault-foreground-dark.svg" }
           ],
-          "position" : { "scale" : 9.48148, "translation-in-points" : [ 0, 0 ] }
+          "position" : { "scale" : 1, "translation-in-points" : [ 0, 0 ] }
         }
       ],
       "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
@@ -26,7 +26,7 @@
             { "appearance" : "dark", "value" : "vault-background-dark.svg" }
           ],
           "glass" : false,
-          "position" : { "scale" : 9.48148, "translation-in-points" : [ 0, 0 ] }
+          "position" : { "scale" : 1, "translation-in-points" : [ 0, 0 ] }
         }
       ],
       "shadow" : { "kind" : "none", "opacity" : 0.5 },

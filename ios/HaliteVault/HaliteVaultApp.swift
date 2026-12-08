@@ -170,6 +170,7 @@ struct PasscodeNeededView: View {
 /// Locked: one button to the system prompt (which also opens by itself on arrival).
 struct LockedView: View {
     let model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         // Pattern 17: the iOS sentence for this iPhone, and after auto-lock the line under it.
@@ -184,8 +185,25 @@ struct LockedView: View {
                 .buttonStyle(.halite(.primary))
                 .disabled(model.busy)
         }
-        .task { await model.unlock() }
+        // Pattern 17: prompts by itself once per return, and only once the app is active (asked
+        // earlier, the system refuses with "not interactive"). Right after becoming active it can
+        // still refuse; then a few short retries, silently.
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            for attempt in 0..<3 {
+                if attempt > 0 { try? await Task.sleep(for: .milliseconds(400)) }
+                guard !Task.isCancelled, scenePhase == .active else { return }
+                guard await model.autoUnlock() else { return }
+            }
+        }
     }
+}
+
+/// A status line read out once, politely (a low-priority announcement).
+@MainActor func announceOnce(_ text: String) {
+    var said = AttributedString(text)
+    said.accessibilitySpeechAnnouncementPriority = .low
+    AccessibilityNotification.Announcement(said).post()
 }
 
 /// The key stopped working (D30): the accounts come back from the backup file.
@@ -231,7 +249,10 @@ struct CenteredMessage<Buttons: View>: View {
                 Text(detail).font(HaliteType.detail).multilineTextAlignment(.center).foregroundStyle(colors.textMuted)
             }
             if let status {
-                Text(status).font(HaliteType.body).multilineTextAlignment(.center).foregroundStyle(colors.danger)
+                // Pattern 4: danger with the error glyph, never colour alone; announced once.
+                StatusLine(text: status, alignment: .center)
+                .onAppear { announceOnce(status) }
+                .onChange(of: status) { _, s in announceOnce(s) }
             }
             Spacer()
             buttons()

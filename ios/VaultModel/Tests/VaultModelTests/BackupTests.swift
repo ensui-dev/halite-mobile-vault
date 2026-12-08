@@ -68,9 +68,20 @@ final class BackupFormTests: XCTestCase {
         XCTAssertEqual(Backup.staleSentence(notBackedUp: 2), "2 accounts aren't in your backup yet.")
         XCTAssertEqual(Backup.staleSentence(notBackedUp: 1), "1 account isn't in your backup yet.")
         XCTAssertEqual(Backup.staleSentence(notBackedUp: 0), "Recent changes aren't in your backup yet.")
-        XCTAssertEqual(backupFailure("The disk is full."), "Couldn't save the backup: the disk is full.")
-        XCTAssertEqual(backupFailure("iCloud Drive is off"), "Couldn't save the backup: iCloud Drive is off.")
-        XCTAssertEqual(backupFailure("URL refused."), "Couldn't save the backup: URL refused.")
+        let space = "Couldn't save the backup: there isn't enough space there. Free some space, or choose another place."
+        XCTAssertEqual(backupFailure(CocoaError(.fileWriteOutOfSpace)), space)
+        XCTAssertEqual(backupFailure(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))), space)
+        XCTAssertEqual(backupFailure(NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError,
+                                             userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))])),
+                       space, "ENOSPC under a Cocoa error")
+        XCTAssertEqual(backupFailure(CocoaError(.fileWriteNoPermission)),
+                       "Couldn't save the backup: Halite Vault can't save to that place. Choose another place.")
+        let other = "Couldn't save the backup. Try again, or choose another place."
+        for e: Error in [CocoaError(.fileWriteUnknown), CocoaError(.fileWriteVolumeReadOnly), URLError(.notConnectedToInternet),
+                         NSError(domain: "Other", code: 1, userInfo: [NSLocalizedDescriptionKey: "System words."])] {
+            XCTAssertEqual(backupFailure(e), other, "\(e)")
+        }
+        XCTAssertNil(backupFailure(CocoaError(.userCancelled)), "a cancel shows nothing")
     }
 
     func testRestoreSentences() {
