@@ -46,7 +46,15 @@ class ReleaseCheck {
     }
 
     private fun find(selector: BySelector, what: String, timeout: Long = 10_000): UiObject2 =
-        device.wait(Until.findObject(selector), timeout) ?: error("Not on screen: $what" + crashed())
+        device.wait(Until.findObject(selector), timeout) ?: error("Not on screen: $what" + crashed() + onScreen())
+
+    /** What is on screen instead (its texts and labels), to tell a wrong screen from a slow one. */
+    private fun onScreen(): String {
+        val seen = device.findObjects(By.pkg(device.currentPackageName))
+            .mapNotNull { o -> (o.text ?: o.contentDescription)?.takeIf { it.isNotBlank() } }
+            .distinct().take(30)
+        return " (on screen in ${device.currentPackageName}: ${seen.joinToString(" | ")})"
+    }
 
     /** R8 problems usually crash the app: say so, rather than only what's missing. */
     private fun crashed() =
@@ -96,6 +104,8 @@ class ReleaseCheck {
         type("Account", "me@example.net")
         type("Setup key", "JBSWY3DPEHPK3PXP")
         hideKeyboard()
+        // Below the fold on some phones (screen size, display size, text size).
+        scrollTo("Add account")
         tap("Add account")
 
         // The required first backup, saved through the system's file picker.

@@ -33,6 +33,11 @@ data class UiState(
     val accountCount: Int = 0,
     /** The last lock was the 1-minute auto-lock (the lock screen says so). */
     val lockedAfterAway: Boolean = false,
+    /**
+     * Locked with Lock now: the lock screen waits for [Unlock] rather than prompting (vault.md §2),
+     * until [Unlock] is tapped or the person comes back to the app.
+     */
+    val lockedByHand: Boolean = false,
     /** Accounts just added, shown with a fading highlight (pattern 14) until [AppModel.highlightShown]. */
     val highlighted: Set<Long> = emptySet(),
     /** Setup or restore found no screen lock: the pattern-17 state shows until one is set. */
@@ -68,6 +73,8 @@ class AppModel(
         override fun load() = s
         override fun save(state: ReminderState) { s = state }
     },
+    /** The local debug log (logcat), for the details no screen shows; never sent anywhere. */
+    private val log: (String, Throwable) -> Unit = { what, e -> android.util.Log.w("HaliteVault", what, e) },
 ) {
     private var vault: OpenVault? = null
     private var leftAt: Long? = null
@@ -150,14 +157,21 @@ class AppModel(
         refresh()
     }
 
-    private fun failed(e: Throwable) {
+    /**
+     * [unexpected]: the sentence for a failure that isn't a cancel, key lost or the core's own
+     * sentence (vault.md §2: no system error text is ever shown; the details go to the log).
+     */
+    private fun failed(e: Throwable, unexpected: String?) {
+        val shown = unexpected != null && e !is CoreException && e !is CancelledException &&
+            e !is NoScreenLockException && e !is KeyInvalidatedException && e !is NoKeyException
+        if (shown) log(if (unexpected == UNLOCK_FAILED) "Unlock failed" else "Setting up the key failed", e)
         _state.update {
             when (e) {
                 is CancelledException -> it.copy(busy = false, status = null)
                 is NoScreenLockException -> it.copy(busy = false, status = null, noScreenLock = true)
                 // The key-lost screen says why in pattern 17's words; nothing carries on to Restore.
                 is KeyInvalidatedException, is NoKeyException -> it.copy(busy = false, phase = Phase.KEY_LOST, status = null)
-                else -> it.copy(busy = false, status = e.message ?: e.toString())
+                else -> it.copy(busy = false, status = if (shown) unexpected else e.message ?: e.toString())
             }
         }
     }
@@ -167,7 +181,7 @@ class AppModel(
         when (guard.availability()) {
             Availability.READY -> {}
             Availability.NO_SCREEN_LOCK -> throw NoScreenLockException()
-            Availability.UNAVAILABLE -> throw Exception("This device can't protect a key with your fingerprint, face or PIN.")
+            Availability.UNAVAILABLE -> throw IllegalStateException("No key protected by the screen lock can be made here.")
         }
         guard.createKey()
         val cipher = prompter.authenticate(guard.wrapCipher(), title, "Confirm it's you", screenLockOnly = false)
@@ -191,14 +205,16 @@ class AppModel(
     }
 
     /** Setup: a new empty vault. */
-    suspend fun setup() = guardedBusy { newVault("Protect your codes") { k, w -> store.create(k, w) } }
+    suspend fun setup() = guardedBusy(unexpected = SETUP_FAILED) { newVault("Protect your codes") { k, w -> store.create(k, w) } }
 
     /**
      * Unlock: the prompt opens the wrapped key, the core opens the vault. After a change of
      * fingerprints or faces (DM29) only the screen lock is offered, and once it has opened the
      * vault, the change counts as seen and Accounts warns once.
      */
-    suspend fun unlock() = guardedBusy {
+    suspend fun unlock() = guardedBusy(unexpected = UNLOCK_FAILED) {
+        // Tapped [Unlock] (or came back): from here the lock screen behaves as after any lock.
+        _state.update { it.copy(lockedByHand = false) }
         val wrapped = withContext(io) { store.wrappedKey() }
         val changed = guard.enrolmentChanged()
         val cipher = prompter.authenticate(guard.unwrapCipher(wrapped), "Unlock Halite Vault", null, screenLockOnly = changed)
@@ -223,24 +239,31 @@ class AppModel(
     /** The fingerprints-or-faces warning was closed. */
     fun enrolmentWarningDismissed() = _state.update { it.copy(enrolmentChanged = false) }
 
-    private suspend fun guardedBusy(f: suspend () -> Unit) {
+    private suspend fun guardedBusy(unexpected: String? = null, f: suspend () -> Unit) {
         if (_state.value.busy) return
         _state.update { it.copy(busy = true, status = null) }
         try {
             f()
             _state.update { it.copy(busy = false) }
         } catch (e: Exception) {
-            failed(e)
+            failed(e, unexpected)
         }
     }
 
-    /** Locks: the core wipes the key and the accounts; nothing stays on screen. */
-    fun lock() = lock(afterAway = false)
+    /**
+     * Lock now: the core wipes the key and the accounts; nothing stays on screen. The lock screen
+     * waits for [Unlock] (vault.md §2: often to hand the phone over, when a glance would open it).
+     */
+    fun lock() = lock(afterAway = false, byHand = true)
 
-    private fun lock(afterAway: Boolean) {
+    private fun lock(afterAway: Boolean, byHand: Boolean = false) {
         vault?.lock()
         vault = null
-        _state.value = UiState(phase = if (store.exists()) Phase.LOCKED else Phase.SETUP, lockedAfterAway = afterAway)
+        _state.value = UiState(
+            phase = if (store.exists()) Phase.LOCKED else Phase.SETUP,
+            lockedAfterAway = afterAway,
+            lockedByHand = byHand,
+        )
     }
 
     /** Deletes the vault and its key (after the person confirmed). */
@@ -351,7 +374,7 @@ class AppModel(
      * Restore, step 2: a new key behind the prompt and a new vault with the backup's [count]
      * accounts, which Accounts then says ("Restored 3 accounts.").
      */
-    suspend fun restore(count: Int) = guardedBusy {
+    suspend fun restore(count: Int) = guardedBusy(unexpected = SETUP_FAILED) {
         vault?.lock()
         vault = null
         newVault("Restore your codes") { k, w -> store.createRestored(k, w) }
@@ -404,7 +427,11 @@ class AppModel(
         if (leftAt == null) leftAt = now()
     }
 
-    /** The app is back: locks if it was away at least [AUTO_LOCK_AFTER_MS]. True if it locked. */
+    /**
+     * The app is back: locks if it was away at least [AUTO_LOCK_AFTER_MS]. True if the unlock
+     * should prompt now: it just locked, or it was locked with Lock now (from this return on,
+     * the prompt is automatic again, pattern 17).
+     */
     fun onForeground(): Boolean {
         val left = leftAt ?: return false
         leftAt = null
@@ -412,6 +439,24 @@ class AppModel(
             lock(afterAway = true)
             return true
         }
+        if (_state.value.phase == Phase.LOCKED && _state.value.lockedByHand) {
+            _state.update { it.copy(lockedByHand = false) }
+            return true
+        }
         return false
+    }
+
+    companion object {
+        /**
+         * Unlocking failed for any reason but a cancel, key lost or the core's sentence: the
+         * prompt's errors (failed, lockout) or the Keystore decrypting nothing (vault.md §2).
+         */
+        const val UNLOCK_FAILED = "Halite Vault couldn't unlock. Try again, and if it keeps failing, restart your phone."
+
+        /**
+         * Setting up the key failed (setup, or a restore making its new key) for any reason but a
+         * cancel or no screen lock: the prompt's errors, the Keystore, no protected key (vault.md §1).
+         */
+        const val SETUP_FAILED = "Halite Vault couldn't set up its key on this phone. Try again, and if it keeps failing, restart your phone."
     }
 }
