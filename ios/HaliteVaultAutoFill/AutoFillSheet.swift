@@ -34,9 +34,13 @@ struct AutoFillSheet: View {
                 }
         }
         // Once the sheet is up: a prompt raised while it's still sliding in can fail.
+        // (Also: the system refuses a prompt asked for too early as "not interactive"; then a
+        // few more tries, silently. Cancelled: it waits for [Unlock].)
         .task {
-            try? await Task.sleep(for: .milliseconds(500))
-            await unlock()
+            for _ in 0..<3 {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled, await unlock(auto: true) else { return }
+            }
         }
         // The codes follow the clock while the sheet is open.
         .task {
@@ -90,7 +94,14 @@ struct AutoFillSheet: View {
             }
             Text(text).foregroundStyle(title == nil ? colors.textMuted : colors.textDefault)
             if let status {
-                Text(status).foregroundStyle(colors.danger)
+                // §2's line: danger with the error glyph (pattern 4), announced once.
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HaliteIconView(.xDiamondFill, size: 20).accessibilityHidden(true)
+                    Text(status)
+                }
+                .foregroundStyle(colors.danger)
+                .onAppear { announce(status) }
+                .onChange(of: status) { _, s in announce(s) }
             }
             Spacer()
             button()
@@ -106,12 +117,16 @@ struct AutoFillSheet: View {
         }
     }
 
-    /// Unlocks (the system's prompt), then fills straight away for a QuickType suggestion.
-    private func unlock() async {
-        guard model.phase == .locked, !model.busy else { return }
-        await model.unlock()
-        guard model.phase == .unlocked, case .account(let id, _) = request else { return }
+    /// Unlocks (the system's prompt), then fills straight away for a QuickType suggestion. `auto`:
+    /// the sheet's own prompt (once, like the app's Locked screen); true if it should be tried again.
+    @discardableResult
+    private func unlock(auto: Bool = false) async -> Bool {
+        guard model.phase == .locked, !model.busy else { return false }
+        var again = false
+        if auto { again = await model.autoUnlock() } else { await model.unlock() }
+        guard model.phase == .unlocked, case .account(let id, _) = request else { return again }
         if let code = model.codes[id] { fill(code.digits) }
+        return false
     }
 
     // MARK: Accounts
@@ -204,4 +219,11 @@ struct AutoFillSheet: View {
         .padding(24)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+
+/// A status line read out once, politely (a low-priority announcement).
+@MainActor private func announce(_ text: String) {
+    var said = AttributedString(text)
+    said.accessibilitySpeechAnnouncementPriority = .low
+    AccessibilityNotification.Announcement(said).post()
 }

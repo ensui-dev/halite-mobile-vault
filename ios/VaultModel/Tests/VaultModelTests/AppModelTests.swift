@@ -99,6 +99,64 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(m.busy)
     }
 
+    func testNotInteractiveIsSilentAndTheAutomaticPromptIsDueAgain() async {
+        await model().setup()
+        let m = model()
+        keys.unwrapError = .notInteractive
+        let again = await m.autoUnlock()
+        XCTAssertTrue(again, "tried again shortly")
+        XCTAssertEqual(m.phase, .locked)
+        XCTAssertNil(m.status, "never the system's text")
+        keys.unwrapError = nil
+        keys.hasKey = true
+        let none = await m.autoUnlock()
+        XCTAssertFalse(none)
+        XCTAssertEqual(m.phase, .unlocked)
+    }
+
+    func testTheAutomaticPromptAsksOncePerReturnNotAfterACancel() async {
+        await model().setup()
+        let m = model()
+        keys.reasons = []
+        keys.unwrapError = .cancelled
+        await m.autoUnlock()
+        XCTAssertEqual(keys.reasons.count, 1, "at launch")
+        // The prompt's own dismissal makes the app active again: no second prompt.
+        await m.autoUnlock()
+        XCTAssertEqual(keys.reasons.count, 1, "no loop after a cancel")
+        // Away and back: a return, so it asks again.
+        m.onBackground()
+        m.onForeground()
+        await m.autoUnlock()
+        XCTAssertEqual(keys.reasons.count, 2)
+    }
+
+    func testLockNowPromptsByItselfAsBefore() async {
+        await model().setup()
+        let m = model()
+        await m.autoUnlock()
+        XCTAssertEqual(m.phase, .unlocked)
+        m.lock()
+        keys.reasons = []
+        await m.autoUnlock()
+        XCTAssertEqual(keys.reasons.count, 1)
+        XCTAssertEqual(m.phase, .unlocked)
+    }
+
+    func testUnlockFailedShowsVaultsLineAndClearsOnTheNextTry() async {
+        await model().setup()
+        let m = model()
+        keys.unwrapError = .unlockFailed
+        await m.unlock()
+        XCTAssertEqual(m.phase, .locked)
+        XCTAssertEqual(m.status, "Halite Vault couldn't unlock. Try again, and if it keeps failing, restart your iPhone.")
+        keys.unwrapError = nil
+        keys.hasKey = true
+        await m.unlock()
+        XCTAssertEqual(m.phase, .unlocked)
+        XCTAssertNil(m.status)
+    }
+
     func testRemovingThePasscodeMeansTheKeyIsLost() async {
         await model().setup()
         let m = model()

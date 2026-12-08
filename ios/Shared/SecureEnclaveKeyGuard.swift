@@ -109,7 +109,12 @@ final class SecureEnclaveKeyGuard: KeyGuard, @unchecked Sendable {
         return wrapped as Data
     }
 
+    /// Every failure leaves as a KeyGuardError (map): the Locked screen never shows system text.
     func unwrap(_ wrapped: Data, reason: String) throws -> Unwrapped {
+        do { return try unwrapChecked(wrapped, reason: reason) } catch { throw Self.map(error) }
+    }
+
+    private func unwrapChecked(_ wrapped: Data, reason: String) throws -> Unwrapped {
         guard keyExists() else { throw KeyGuardError.noKey }
         let current = Self.biometryState()
         let recorded = loadBiometryState()
@@ -212,14 +217,6 @@ final class SecureEnclaveKeyGuard: KeyGuard, @unchecked Sendable {
         #endif
     }
 
-    /// The person dismissing the prompt is not an error to show.
-    private static func map(_ error: Error) -> Error {
-        let e = error as NSError
-        let cancels: Set<Int> = [LAError.userCancel.rawValue, LAError.systemCancel.rawValue, LAError.appCancel.rawValue]
-        if (e.domain == LAErrorDomain && cancels.contains(e.code)) || (e.domain == NSOSStatusErrorDomain && e.code == Int(errSecUserCanceled)) {
-            return KeyGuardError.cancelled
-        }
-        if e.domain == NSOSStatusErrorDomain && e.code == Int(errSecItemNotFound) { return KeyGuardError.noKey }
-        return error
-    }
+    /// Never the system's error text on screen (VaultModel's keyGuardError(from:)).
+    private static func map(_ error: Error) -> Error { keyGuardError(from: error) }
 }
