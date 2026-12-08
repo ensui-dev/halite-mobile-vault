@@ -192,18 +192,10 @@ private fun ScreenTitle(text: String) {
     Text(text, modifier = Modifier.semantics { heading() })
 }
 
-/** An outcome or error: announced politely when it appears or changes. */
-@Composable
-private fun StatusText(text: String, modifier: Modifier = Modifier, textAlign: TextAlign? = null) {
-    Text(
-        text,
-        color = MaterialTheme.colorScheme.error,
-        textAlign = textAlign,
-        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    )
-}
-
-/** A failure under a screen's action: the error glyph, then the sentence; announced politely. */
+/**
+ * A failure under a screen's action: the error glyph, then the sentence in danger (pattern 4,
+ * never colour alone; the glyph is decorative for screen readers); announced politely.
+ */
 @Composable
 private fun ErrorLine(text: String) {
     Row(
@@ -214,9 +206,21 @@ private fun ErrorLine(text: String) {
             HaliteIcons.XDiamondFill,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(top = 2.dp).size(20.dp),
+            modifier = Modifier.padding(top = 2.dp).size(20.dp).semantics { testTag = "error-glyph" },
         )
         Text(text, color = MaterialTheme.colorScheme.error)
+    }
+}
+
+/** A field's error, in its supporting text: the error glyph, then the sentence (pattern 4). */
+@Composable
+private fun FieldError(text: String) {
+    Row(
+        Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(HaliteIcons.XDiamondFill, contentDescription = null, modifier = Modifier.padding(top = 1.dp).size(16.dp).semantics { testTag = "error-glyph" })
+        Text(text)
     }
 }
 
@@ -517,7 +521,7 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () ->
             }
             // Step 2, with show/hide.
             PassphraseField(value = passphrase, onChange = { passphrase = it }, label = "Passphrase", supporting = null)
-            (error ?: state.status)?.let { StatusText(it) }
+            (error ?: state.status)?.let { ErrorLine(it) }
             if (showHint) {
                 Text(sh.halite.vault.RestoreHint.SENTENCE, style = MaterialTheme.typography.bodyMedium, color = Halite.colors.textMuted)
             }
@@ -545,7 +549,10 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () ->
                         working = false
                     }
                 },
-            ) { Text(if (working || state.busy) "Restoring…" else "Restore") }
+            ) {
+                // vault.md §1: making the new key failed (the key line shows): Restore reads Try again.
+                Text(if (working || state.busy) "Restoring…" else if (state.status != null) "Try again" else "Restore")
+            }
         }
     }
 }
@@ -1123,7 +1130,7 @@ private fun AddScreen(vm: VaultHost, onScan: () -> Unit, onKey: () -> Unit, onDo
                     supportingText = {
                         val message = error
                         if (message != null) {
-                            Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                            FieldError(message)
                         } else {
                             Text("Or paste the setup link (it starts with otpauth://) that the service shows next to its QR code.")
                         }
@@ -1179,7 +1186,7 @@ private fun SetupKeyScreen(vm: VaultHost, onBack: () -> Unit, onDone: () -> Unit
                 supportingText = {
                     val message = error
                     if (message != null) {
-                        Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        FieldError(message)
                     } else {
                         Text("Spaces don't matter.")
                     }
@@ -1386,7 +1393,7 @@ private fun CameraScanner(vm: VaultHost, camera: Boolean, onBack: () -> Unit, on
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
-                    error?.let { StatusText(it) }
+                    error?.let { ErrorLine(it) }
                 }
             }
         }
@@ -1540,7 +1547,7 @@ private fun EditScreen(vm: VaultHost, account: AccountInfo, onDone: () -> Unit) 
                 value = name,
                 onValueChange = { name = it; nameError = null },
                 label = { Text("Account") },
-                supportingText = nameError?.let { { Text(it) } },
+                supportingText = nameError?.let { { FieldError(it) } },
                 isError = nameError != null,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -1550,7 +1557,7 @@ private fun EditScreen(vm: VaultHost, account: AccountInfo, onDone: () -> Unit) 
                 value = website,
                 onValueChange = { website = it; websiteError = null },
                 label = { Text("Website") },
-                supportingText = { Text(websiteError ?: "Where you use these codes, for example github.com.") },
+                supportingText = { websiteError?.let { FieldError(it) } ?: Text("Where you use these codes, for example github.com.") },
                 isError = websiteError != null,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
@@ -1716,7 +1723,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Text("I've saved it")
             }
-            error?.let { StatusText(it) }
+            error?.let { ErrorLine(it) }
             // Step 4: on once the passphrase is long enough, matches and is acknowledged.
             val ready = pass.length >= MIN_PASSPHRASE && pass == pass2 && saved && !working
             Button(enabled = ready, modifier = Modifier.fillMaxWidth(), onClick = { make { save.launch(name) } }) {
@@ -1729,7 +1736,8 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
                     }.getOrElse {
                         android.util.Log.w("HaliteVault", "Writing the backup to share failed", it)
                         saveFailed = true
-                        error = sh.halite.vault.BackupSaveFailure.sentence(it)
+                        // vault.md §6: the copy to share is the app's own; the general line, no named reason.
+                        error = sh.halite.vault.BackupSaveFailure.GENERAL
                         return@make
                     }
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.share", out)
@@ -1850,7 +1858,7 @@ private fun CheckBackupScreen(vm: VaultHost, onBackup: () -> Unit, onDone: () ->
                 }
             }
             PassphraseField(value = passphrase, onChange = { passphrase = it }, label = "Passphrase", supporting = null)
-            error?.let { StatusText(it) }
+            error?.let { ErrorLine(it) }
             if (showHint) {
                 Text(sh.halite.vault.RestoreHint.SENTENCE, style = MaterialTheme.typography.bodyMedium, color = Halite.colors.textMuted)
             }
@@ -1962,7 +1970,7 @@ private fun PassphraseField(value: String, onChange: (String) -> Unit, label: St
         label = { Text(label) },
         singleLine = true,
         isError = isError,
-        supportingText = supporting?.let { { Text(it) } },
+        supportingText = supporting?.let { { if (isError) FieldError(it) else Text(it) } },
         visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         trailingIcon = {

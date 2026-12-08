@@ -245,6 +245,7 @@ class VaultUiTest {
         waitFor(AppModel.UNLOCK_FAILED)
         compose.onNodeWithText("Halite Vault is locked").assertIsDisplayed()
         compose.onNodeWithText(AppModel.UNLOCK_FAILED).assertIsDisplayed()
+        errorGlyphShown()
         compose.onAllNodesWithText("Too many attempts", substring = true).assertCountEquals(0)
         compose.onRoot().tryPerformAccessibilityChecks()
 
@@ -266,6 +267,8 @@ class VaultUiTest {
         failPrompt = true
         compose.onNodeWithText("Get started").performClick()
         waitFor(AppModel.SETUP_FAILED)
+        errorGlyphShown()
+        compose.onNodeWithText("Try again").assertIsDisplayed()
         compose.onAllNodesWithText("Too many attempts", substring = true).assertCountEquals(0)
         compose.onRoot().tryPerformAccessibilityChecks()
         failPrompt = false
@@ -288,6 +291,7 @@ class VaultUiTest {
         assertEquals(0, compose.onAllNodesWithText("The two passphrases don't match.").fetchSemanticsNodes().size)
         compose.onNodeWithText("Passphrase again").performTextReplacement("correct horse battery stable")
         waitFor("The two passphrases don't match.")
+        errorGlyphShown()
         compose.onNodeWithText("Passphrase again").performTextReplacement("correct horse battery staple")
         // Off until the passphrase is acknowledged (pattern 10); editing needs it again.
         compose.onNodeWithText("Save to a file").assertIsNotEnabled()
@@ -413,6 +417,10 @@ class VaultUiTest {
         returnToApp()
         waitForRow("GitHub Work")
     }
+
+    /** Pattern 4: a danger line carries the error glyph, never colour alone. */
+    private fun errorGlyphShown() =
+        compose.onAllNodesWithTag("error-glyph", useUnmergedTree = true).onFirst().assertIsDisplayed()
 
     /** Leaving the app and coming back, as MainActivity reports it (it prompts when told to). */
     private fun returnToApp() = compose.runOnIdle {
