@@ -46,7 +46,7 @@ struct BackupView: View {
             case .success(let url):
                 left(.saved(name: url.lastPathComponent, accounts: model.accountCount))
             case .failure(let e):
-                failed(e.localizedDescription)
+                failed(e)
             }
         }
         // Cancelled or done: the encrypted bytes don't stay around.
@@ -150,7 +150,7 @@ struct BackupView: View {
                 working = false   // the lock screen is up: nothing to say
             } catch {
                 working = false
-                failed(describe(error))
+                failed(error)   // §6: the default line, never the system's or the core's text
             }
         }
     }
@@ -168,14 +168,15 @@ struct BackupView: View {
             url = try ShareFolder.file(named: name)
             try file.write(to: url, options: [.atomic, .completeFileProtection])
         } catch {
-            failed(error.localizedDescription)
+            // §6: the share copy not being written gets the default line.
+            failed(message: BackupFailure.text)
             return
         }
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         sheet.completionWithItemsHandler = { _, completed, _, activityError in
             try? FileManager.default.removeItem(at: url)
             if let activityError {
-                failed(activityError.localizedDescription)
+                failed(activityError)
             } else if completed {
                 left(.shared)
             }
@@ -185,9 +186,15 @@ struct BackupView: View {
 
     /// Encrypting, saving or sharing failed: "Couldn't save the backup: <reason>." and [Try again]
     /// (§6), whichever step it was.
-    private func failed(_ reason: String) {
+    /// §6: Vault's line for the error; a cancel shows nothing and keeps the passphrase.
+    private func failed(_ e: Error) {
+        guard let line = backupFailure(e) else { return }
+        failed(message: line)
+    }
+
+    private func failed(message: String) {
         saveFailed = true
-        error = backupFailure(reason)
+        error = message
     }
 
     /// The backup left the app: the vault records it, and the passphrase is forgotten.

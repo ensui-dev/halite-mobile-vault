@@ -283,8 +283,9 @@ struct LicencesScreen: View {
             case .success(let n):
                 LicencesList(notices: n)
                     .navigationDestination(for: NoticeGroup.self) { LicenceTextView(group: $0, notices: n).navigationTitle($0.name) }
-            case .failure(let e):
-                Text("The licences couldn't be read: \(String(describing: e))").padding()
+            case .failure:
+                // §8: no reason, never the system's text.
+                Text("The licences couldn't be shown.").padding()
             case nil:
                 ProgressView()
             }

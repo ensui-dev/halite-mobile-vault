@@ -169,15 +169,29 @@ public enum BackupOutcome: Equatable, Sendable {
     }
 }
 
-/// "Couldn't save the backup: <the reason, in plain words>."
-public func backupFailure(_ reason: String) -> String {
-    var r = reason.trimmingCharacters(in: .whitespacesAndNewlines)
-    while r.hasSuffix(".") { r.removeLast() }
-    // "The operation…" reads on after the colon in lower case; "URL…" or "iCloud…" stay as they are.
-    if let first = r.first, first.isUppercase, r.dropFirst().first?.isLowercase == true {
-        r = first.lowercased() + r.dropFirst()
+/// §6 (ux/mobile 33fdc21): what a failed save says, never the system's text. Two named reasons, only
+/// when the system reports exactly that (no space; no permission to write there); anything else gets
+/// the default line. nil: the person cancelled the save panel or the share sheet, so nothing shows.
+public func backupFailure(_ error: Error) -> String? {
+    let e = error as NSError
+    if e.domain == NSCocoaErrorDomain && e.code == NSUserCancelledError { return nil }
+    if isOutOfSpace(e) || (e.userInfo[NSUnderlyingErrorKey] as? NSError).map(isOutOfSpace) == true {
+        return "Couldn't save the backup: there isn't enough space there. Free some space, or choose another place."
     }
-    return "Couldn't save the backup: \(r)."
+    if e.domain == NSCocoaErrorDomain && e.code == NSFileWriteNoPermissionError {
+        return "Couldn't save the backup: Halite Vault can't save to that place. Choose another place."
+    }
+    return BackupFailure.text
+}
+
+/// §6's default line, also for the copy made for the share sheet failing to write.
+public enum BackupFailure {
+    public static let text = "Couldn't save the backup. Try again, or choose another place."
+}
+
+private func isOutOfSpace(_ e: NSError) -> Bool {
+    (e.domain == NSCocoaErrorDomain && e.code == NSFileWriteOutOfSpaceError)
+        || (e.domain == NSPOSIXErrorDomain && e.code == Int(ENOSPC))
 }
 
 /// Check backup file's result (vault.md §7a).

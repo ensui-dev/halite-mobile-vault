@@ -185,12 +185,22 @@ public final class AppModel {
         case .unavailable: throw ModelError.message(KeySetup.failed)
         }
         let g = guardKey, s = SendableStore(store)
+        // §1 (ux/mobile 33fdc21): every setup failure but the missing passcode is "couldn't set up
+        // its key", including the Secure Enclave failing to wrap the data key; never the system's
+        // text. Building the vault keeps the core's own sentences (a restore's are its §7 lines).
         let v = try await Task.detached {
-            do { try g.createKey() } catch { throw ModelError.message(KeySetup.failed) }
-            var key = try s.store.newDataKey()
+            let failed = ModelError.message(KeySetup.failed)
+            do { try g.createKey() } catch { throw failed }
+            var key: Data
+            do { key = try s.store.newDataKey() } catch { throw failed }
             defer { key.resetBytes(in: 0..<key.count) }
-            let wrapped = try g.wrap(key)
-            return SendableVault(try build(s.store, key, wrapped))
+            let wrapped: Data
+            do { wrapped = try g.wrap(key) } catch { throw failed }
+            do {
+                return SendableVault(try build(s.store, key, wrapped))
+            } catch let e where !(e is CoreError) {
+                throw failed
+            }
         }.value
         opened(v.vault)
     }
@@ -245,10 +255,11 @@ public final class AppModel {
     }
 
     /// Locks: the core wipes the key and the accounts; nothing stays on screen.
-    /// "Lock now" (and the AutoFill sheet's end): the Locked screen prompts by itself, as before.
+    /// "Lock now" (and the AutoFill sheet's end): no prompt by itself, since the person just chose to
+    /// lock (§2, ux/mobile 33fdc21); it waits for [Unlock] until the next return.
     public func lock() {
         lock(afterAway: false)
-        autoUnlockDue = true
+        autoUnlockDue = false
     }
 
     private func lock(afterAway: Bool) {

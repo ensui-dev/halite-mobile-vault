@@ -53,7 +53,8 @@ struct RestoreView: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [.haliteBackup, .data]) { result in
             switch result {
             case .success(let url): read(url)
-            case .failure(let e): error = e.localizedDescription
+            // §7: never the system's text; the picker failing is the file not being readable.
+            case .failure: error = unreadableFile
             }
         }
     }
@@ -121,7 +122,7 @@ struct RestoreView: View {
         } catch {
             file = nil
             fileLine = nil
-            self.error = "That file couldn't be read. Try choosing it again."
+            self.error = unreadableFile
         }
     }
 
@@ -192,3 +193,6 @@ struct RestoreView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+/// §7: the file can't be opened at all (no access, not downloaded), or the picker failed.
+private let unreadableFile = "That file couldn't be read. Try choosing it again."

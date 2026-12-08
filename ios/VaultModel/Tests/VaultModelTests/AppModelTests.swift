@@ -11,6 +11,7 @@ final class FakeGuard: KeyGuard, @unchecked Sendable {
     var biometryChanged = false
     var reasons: [String] = []
     var createError: Error?
+    var wrapError: Error?
 
     func availability() -> Availability { available }
     func keyExists() -> Bool { hasKey }
@@ -19,7 +20,10 @@ final class FakeGuard: KeyGuard, @unchecked Sendable {
         hasKey = true
     }
     func deleteKey() { hasKey = false }
-    func wrap(_ dataKey: Data) throws -> Data { Data(dataKey.reversed()) }
+    func wrap(_ dataKey: Data) throws -> Data {
+        if let wrapError { throw wrapError }
+        return Data(dataKey.reversed())
+    }
     func unwrap(_ wrapped: Data, reason: String) throws -> Unwrapped {
         reasons.append(reason)
         if let e = unwrapError { throw e }
@@ -131,15 +135,22 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(keys.reasons.count, 2)
     }
 
-    func testLockNowPromptsByItselfAsBefore() async {
+    func testLockNowWaitsForUnlockUntilTheNextReturn() async {
         await model().setup()
         let m = model()
         await m.autoUnlock()
         XCTAssertEqual(m.phase, .unlocked)
+        m.onBackground()
+        m.onForeground()
         m.lock()
         keys.reasons = []
         await m.autoUnlock()
-        XCTAssertEqual(keys.reasons.count, 1)
+        XCTAssertEqual(keys.reasons.count, 0, "after Lock now it waits for [Unlock]")
+        XCTAssertEqual(m.phase, .locked)
+        m.onBackground()
+        m.onForeground()
+        await m.autoUnlock()
+        XCTAssertEqual(keys.reasons.count, 1, "the next return prompts by itself")
         XCTAssertEqual(m.phase, .unlocked)
     }
 
@@ -262,6 +273,19 @@ final class AppModelTests: XCTestCase {
         keys.available = .ready
         await m.setup()
         XCTAssertNil(m.status, "Try again works once the key can be made")
+    }
+
+    func testAWrapFailureSaysTheSameNeverTheSystemsText() async {
+        keys.wrapError = NSError(domain: NSOSStatusErrorDomain, code: -25293,
+                                 userInfo: [NSLocalizedDescriptionKey: "System words."])
+        let m = model()
+        await m.setup()
+        XCTAssertEqual(m.phase, .setup)
+        XCTAssertEqual(m.status, KeySetup.failed)
+        keys.wrapError = nil
+        await m.setup()
+        XCTAssertNil(m.status)
+        XCTAssertEqual(m.phase, .unlocked)
     }
 
     func testTheNextCodeShowsInTheLastFiveSeconds() async {
