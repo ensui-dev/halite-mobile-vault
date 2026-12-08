@@ -13,6 +13,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 /** The person dismissed the prompt. */
 class CancelledException : Exception("Cancelled.")
 
+/** The prompt failed (lockout, hardware, …): [code] is BiometricPrompt's, the text the system's. */
+class PromptFailedException(code: Int, system: String) : Exception("BiometricPrompt error $code: $system")
+
 /** Shows the system prompt and authenticates a Keystore cipher with it. */
 fun interface Prompter {
     /**
@@ -37,9 +40,11 @@ class BiometricPrompter(private val activity: () -> FragmentActivity) : Prompter
                     }
 
                     override fun onAuthenticationError(code: Int, message: CharSequence) {
+                        // Cancels, and the system cancelling it (the app left the screen), stay silent.
                         val cancelled = code == BiometricPrompt.ERROR_USER_CANCELED ||
                             code == BiometricPrompt.ERROR_CANCELED || code == BiometricPrompt.ERROR_NEGATIVE_BUTTON
-                        cont.resumeWithException(if (cancelled) CancelledException() else Exception(message.toString()))
+                        // The system's text is for the log only: Vault shows its own sentence.
+                        cont.resumeWithException(if (cancelled) CancelledException() else PromptFailedException(code, message.toString()))
                     }
                 },
             )

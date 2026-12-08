@@ -117,6 +117,8 @@ class VaultUiTest {
     private val guard = SoftwareGuard()
     /** The person dismisses the system prompt (the locked screen then waits for [Unlock]). */
     @Volatile private var dismissPrompt = false
+    /** The system prompt fails (a lockout): the locked screen says Vault's sentence. */
+    @Volatile private var failPrompt = false
 
     @Before fun start() {
         // The Add screen opens the scanner on a phone with a camera; the permission dialog
@@ -129,7 +131,7 @@ class VaultUiTest {
             changeAppearance(sh.halite.vault.ui.Appearance.SYSTEM)
         }
         val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.resolve("ui-test-${System.nanoTime()}")
-        val model = AppModel(CoreStore(dir.resolve("vault").path), guard, { cipher, _, _, _ -> if (dismissPrompt) throw sh.halite.vault.CancelledException() else cipher }, Dispatchers.IO)
+        val model = AppModel(CoreStore(dir.resolve("vault").path), guard, { cipher, _, _, _ -> if (failPrompt) throw sh.halite.vault.PromptFailedException(7, "Too many attempts. Try again later.") else if (dismissPrompt) throw sh.halite.vault.CancelledException() else cipher }, Dispatchers.IO)
         host = TestHost(model)
         compose.enableAccessibilityChecks()
         compose.setContent {
@@ -232,6 +234,48 @@ class VaultUiTest {
         markShown()
     }
 
+    @Test fun aFailedUnlockSaysVaultsSentenceAndUnlockStays() {
+        // vault.md §2: never the system's text; the line goes when the prompt opens again.
+        setUpWithAnAccount()
+        waitFor("Back up your accounts")
+        failPrompt = true
+        compose.runOnIdle { host.model.lock() }
+        waitFor("Halite Vault is locked")
+        compose.onNodeWithText("Unlock").performClick()
+        waitFor(AppModel.UNLOCK_FAILED)
+        compose.onNodeWithText("Halite Vault is locked").assertIsDisplayed()
+        compose.onNodeWithText(AppModel.UNLOCK_FAILED).assertIsDisplayed()
+        errorGlyphShown()
+        compose.onAllNodesWithText("Too many attempts", substring = true).assertCountEquals(0)
+        compose.onRoot().tryPerformAccessibilityChecks()
+
+        failPrompt = false
+        dismissPrompt = true
+        compose.onNodeWithText("Unlock").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText(AppModel.UNLOCK_FAILED).assertCountEquals(0)
+        compose.onNodeWithText("Unlock").assertIsDisplayed()
+
+        dismissPrompt = false
+        compose.onNodeWithText("Unlock").performClick()
+        waitFor("Back up your accounts")
+    }
+
+    @Test fun aFailedSetupSaysTheKeyLineAndGetStartedTriesAgain() {
+        // vault.md §1: never the system's text; Get started becomes Try again.
+        waitFor("Get started")
+        failPrompt = true
+        compose.onNodeWithText("Get started").performClick()
+        waitFor(AppModel.SETUP_FAILED)
+        errorGlyphShown()
+        compose.onNodeWithText("Try again").assertIsDisplayed()
+        compose.onAllNodesWithText("Too many attempts", substring = true).assertCountEquals(0)
+        compose.onRoot().tryPerformAccessibilityChecks()
+        failPrompt = false
+        compose.onNodeWithText("Try again").performClick()
+        waitFor("No accounts yet")
+    }
+
     @Test fun theFirstAccountRequiresABackup() {
         setUpWithAnAccount()
         waitFor("Back up your accounts")
@@ -247,6 +291,7 @@ class VaultUiTest {
         assertEquals(0, compose.onAllNodesWithText("The two passphrases don't match.").fetchSemanticsNodes().size)
         compose.onNodeWithText("Passphrase again").performTextReplacement("correct horse battery stable")
         waitFor("The two passphrases don't match.")
+        errorGlyphShown()
         compose.onNodeWithText("Passphrase again").performTextReplacement("correct horse battery staple")
         // Off until the passphrase is acknowledged (pattern 10); editing needs it again.
         compose.onNodeWithText("Save to a file").assertIsNotEnabled()
@@ -357,9 +402,30 @@ class VaultUiTest {
         // Lock now and Settings are in the ⋮ menu.
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Lock now").performClick()
-        // The locked screen asks at once; the stand-in prompt confirms, so it opens again.
+        // vault.md §2: after Lock now the locked screen doesn't ask by itself; it waits for [Unlock].
+        waitFor("Halite Vault is locked")
+        compose.waitForIdle()
+        assertEquals(Phase.LOCKED, host.model.state.value.phase)
+        compose.onNodeWithText("Unlock").performClick()
         waitForRow("GitHub Work")
         assertEquals(Phase.UNLOCKED, host.model.state.value.phase)
+
+        // From the next return to the app, it asks by itself again (pattern 17).
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Lock now").performClick()
+        waitFor("Halite Vault is locked")
+        returnToApp()
+        waitForRow("GitHub Work")
+    }
+
+    /** Pattern 4: a danger line carries the error glyph, never colour alone. */
+    private fun errorGlyphShown() =
+        compose.onAllNodesWithTag("error-glyph", useUnmergedTree = true).onFirst().assertIsDisplayed()
+
+    /** Leaving the app and coming back, as MainActivity reports it (it prompts when told to). */
+    private fun returnToApp() = compose.runOnIdle {
+        host.model.onBackground()
+        if (host.model.onForeground()) host.launch { unlock() }
     }
 
     @Test fun changedFingerprintsWarnOnceAfterTheUnlock() {
@@ -367,6 +433,7 @@ class VaultUiTest {
         guard.enrolmentChange = true
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Lock now").performClick()
+        compose.onNodeWithText("Unlock").performClick()
         // vault.md §2 (DM29): the vault opens, and Accounts warns once.
         waitFor("This phone's fingerprints or faces changed. If that wasn't you, change your screen lock.")
         compose.onRoot().tryPerformAccessibilityChecks()
@@ -376,6 +443,7 @@ class VaultUiTest {
         }
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Lock now").performClick()
+        compose.onNodeWithText("Unlock").performClick()
         waitForRow("GitHub, me@example.net")
         compose.onAllNodesWithText("fingerprints or faces changed", substring = true).assertCountEquals(0)
         // Settings keeps the screen-lock warning under the backup rows.
@@ -654,8 +722,10 @@ class VaultUiTest {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitUntil(5_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
         // "Scan a QR code" while locked: the scanner once the unlock is through.
+        // (A shortcut is tapped from outside the app: the return asks to unlock.)
         compose.runOnIdle { host.model.lock() }
         host.next.value = OpenNext.SCAN
+        returnToApp()
         waitFor("Point the camera at the QR code")
         assertEquals(Phase.UNLOCKED, host.model.state.value.phase)
         compose.onNodeWithContentDescription("Back").performClick()

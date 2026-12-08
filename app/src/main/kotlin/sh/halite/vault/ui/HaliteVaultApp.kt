@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
@@ -191,15 +192,36 @@ private fun ScreenTitle(text: String) {
     Text(text, modifier = Modifier.semantics { heading() })
 }
 
-/** An outcome or error: announced politely when it appears or changes. */
+/**
+ * A failure under a screen's action: the error glyph, then the sentence in danger (pattern 4,
+ * never colour alone; the glyph is decorative for screen readers); announced politely.
+ */
 @Composable
-private fun StatusText(text: String, modifier: Modifier = Modifier, textAlign: TextAlign? = null) {
-    Text(
-        text,
-        color = MaterialTheme.colorScheme.error,
-        textAlign = textAlign,
-        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    )
+private fun ErrorLine(text: String) {
+    Row(
+        Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            HaliteIcons.XDiamondFill,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(top = 2.dp).size(20.dp).semantics { testTag = "error-glyph" },
+        )
+        Text(text, color = MaterialTheme.colorScheme.error)
+    }
+}
+
+/** A field's error, in its supporting text: the error glyph, then the sentence (pattern 4). */
+@Composable
+private fun FieldError(text: String) {
+    Row(
+        Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(HaliteIcons.XDiamondFill, contentDescription = null, modifier = Modifier.padding(top = 1.dp).size(16.dp).semantics { testTag = "error-glyph" })
+        Text(text)
+    }
 }
 
 /** Digits read one by one ("1 2 3 4 5 6"), not as a number. */
@@ -224,7 +246,7 @@ fun HaliteVaultApp(vm: VaultHost) {
         HaliteTheme(HaliteApp.VAULT, dark = dark) {
             when (state.phase) {
                 Phase.SETUP -> SetupScreen(state.busy, state.status, state.noScreenLock, onCreate = { vm.launch { setup() } }, vm)
-                Phase.LOCKED -> LockedScreen(state.busy, state.status, state.lockedAfterAway) { vm.launch { unlock() } }
+                Phase.LOCKED -> LockedScreen(state.busy, state.status, state.lockedAfterAway, state.lockedByHand) { vm.launch { unlock() } }
                 Phase.KEY_LOST -> KeyLostScreen(state.noScreenLock, vm)
                 Phase.UNLOCKED -> Unlocked(vm)
             }
@@ -277,12 +299,13 @@ private fun SetupScreen(busy: Boolean, status: String?, noScreenLock: Boolean, o
                     textAlign = TextAlign.Center,
                 )
                 Button(onClick = onCreate, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (busy) "Waiting for you to confirm…" else "Get started")
+                    Text(if (busy) "Waiting for you to confirm…" else if (status != null) "Try again" else "Get started")
                 }
                 SecondaryButton(onClick = { restoring = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text("Restore from backup file")
                 }
-                status?.let { StatusText(it, textAlign = TextAlign.Center) }
+                // vault.md §1: setting up the key failed; Get started tries again.
+                status?.let { ErrorLine(it) }
             }
         }
     }
@@ -348,8 +371,10 @@ private fun NoScreenLockScreen(vm: VaultHost) {
 }
 
 @Composable
-private fun LockedScreen(busy: Boolean, status: String?, afterAway: Boolean, onUnlock: () -> Unit) {
-    LaunchedEffect(Unit) { onUnlock() }
+private fun LockedScreen(busy: Boolean, status: String?, afterAway: Boolean, byHand: Boolean, onUnlock: () -> Unit) {
+    // It prompts by itself, but not after Lock now (vault.md §2): then it waits for [Unlock].
+    val promptNow = remember { !byHand }
+    LaunchedEffect(Unit) { if (promptNow) onUnlock() }
     Scaffold { pad ->
         Column(Modifier.padding(pad)) {
             Centred {
@@ -359,7 +384,8 @@ private fun LockedScreen(busy: Boolean, status: String?, afterAway: Boolean, onU
                 Text("Unlock with your fingerprint, face or screen lock.", textAlign = TextAlign.Center)
                 if (afterAway) Text("Locked after 1 minute away.", textAlign = TextAlign.Center)
                 Button(onClick = onUnlock, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Unlock") }
-                status?.let { StatusText(it, textAlign = TextAlign.Center) }
+                // vault.md §2, unlock failed: danger with the error glyph (pattern 4, never colour alone).
+                status?.let { ErrorLine(it) }
             }
         }
     }
@@ -495,7 +521,7 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () ->
             }
             // Step 2, with show/hide.
             PassphraseField(value = passphrase, onChange = { passphrase = it }, label = "Passphrase", supporting = null)
-            (error ?: state.status)?.let { StatusText(it) }
+            (error ?: state.status)?.let { ErrorLine(it) }
             if (showHint) {
                 Text(sh.halite.vault.RestoreHint.SENTENCE, style = MaterialTheme.typography.bodyMedium, color = Halite.colors.textMuted)
             }
@@ -523,7 +549,10 @@ private fun RestoreScreen(vm: VaultHost, merging: Boolean = false, onDone: () ->
                         working = false
                     }
                 },
-            ) { Text(if (working || state.busy) "Restoring…" else "Restore") }
+            ) {
+                // vault.md §1: making the new key failed (the key line shows): Restore reads Try again.
+                Text(if (working || state.busy) "Restoring…" else if (state.status != null) "Try again" else "Restore")
+            }
         }
     }
 }
@@ -1101,7 +1130,7 @@ private fun AddScreen(vm: VaultHost, onScan: () -> Unit, onKey: () -> Unit, onDo
                     supportingText = {
                         val message = error
                         if (message != null) {
-                            Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                            FieldError(message)
                         } else {
                             Text("Or paste the setup link (it starts with otpauth://) that the service shows next to its QR code.")
                         }
@@ -1157,7 +1186,7 @@ private fun SetupKeyScreen(vm: VaultHost, onBack: () -> Unit, onDone: () -> Unit
                 supportingText = {
                     val message = error
                     if (message != null) {
-                        Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        FieldError(message)
                     } else {
                         Text("Spaces don't matter.")
                     }
@@ -1364,7 +1393,7 @@ private fun CameraScanner(vm: VaultHost, camera: Boolean, onBack: () -> Unit, on
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
-                    error?.let { StatusText(it) }
+                    error?.let { ErrorLine(it) }
                 }
             }
         }
@@ -1518,7 +1547,7 @@ private fun EditScreen(vm: VaultHost, account: AccountInfo, onDone: () -> Unit) 
                 value = name,
                 onValueChange = { name = it; nameError = null },
                 label = { Text("Account") },
-                supportingText = nameError?.let { { Text(it) } },
+                supportingText = nameError?.let { { FieldError(it) } },
                 isError = nameError != null,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -1528,7 +1557,7 @@ private fun EditScreen(vm: VaultHost, account: AccountInfo, onDone: () -> Unit) 
                 value = website,
                 onValueChange = { website = it; websiteError = null },
                 label = { Text("Website") },
-                supportingText = { Text(websiteError ?: "Where you use these codes, for example github.com.") },
+                supportingText = { websiteError?.let { FieldError(it) } ?: Text("Where you use these codes, for example github.com.") },
                 isError = websiteError != null,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
@@ -1604,12 +1633,14 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val bytes = file
         if (uri != null && bytes != null) {
-            val ok = runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } != null }.getOrDefault(false)
-            if (ok) {
+            val written = runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } != null }
+            if (written.getOrDefault(false)) {
                 finished(sh.halite.vault.BackupOutcome.Saved(displayName(context, uri) ?: name, state.accountCount))
             } else {
+                // vault.md §6: never the system's text; the details go to the local log only.
+                written.exceptionOrNull()?.let { android.util.Log.w("HaliteVault", "Saving the backup failed", it) }
                 saveFailed = true
-                error = "Couldn't save the backup: the place you chose didn't accept the file."
+                error = sh.halite.vault.BackupSaveFailure.sentence(written.exceptionOrNull())
             }
         }
     }
@@ -1692,7 +1723,7 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Text("I've saved it")
             }
-            error?.let { StatusText(it) }
+            error?.let { ErrorLine(it) }
             // Step 4: on once the passphrase is long enough, matches and is acknowledged.
             val ready = pass.length >= MIN_PASSPHRASE && pass == pass2 && saved && !working
             Button(enabled = ready, modifier = Modifier.fillMaxWidth(), onClick = { make { save.launch(name) } }) {
@@ -1700,8 +1731,15 @@ private fun BackupScreen(vm: VaultHost, required: Boolean, onDone: () -> Unit) {
             }
             SecondaryButton(enabled = ready, modifier = Modifier.fillMaxWidth(), onClick = {
                 make { bytes ->
-                    val dir = context.cacheDir.resolve("share").apply { mkdirs() }
-                    val out = dir.resolve(name).apply { writeBytes(bytes) }
+                    val out = runCatching {
+                        context.cacheDir.resolve("share").apply { mkdirs() }.resolve(name).apply { writeBytes(bytes) }
+                    }.getOrElse {
+                        android.util.Log.w("HaliteVault", "Writing the backup to share failed", it)
+                        saveFailed = true
+                        // vault.md §6: the copy to share is the app's own; the general line, no named reason.
+                        error = sh.halite.vault.BackupSaveFailure.GENERAL
+                        return@make
+                    }
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.share", out)
                     val send = Intent(Intent.ACTION_SEND).setType("application/octet-stream")
                         .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -1820,7 +1858,7 @@ private fun CheckBackupScreen(vm: VaultHost, onBackup: () -> Unit, onDone: () ->
                 }
             }
             PassphraseField(value = passphrase, onChange = { passphrase = it }, label = "Passphrase", supporting = null)
-            error?.let { StatusText(it) }
+            error?.let { ErrorLine(it) }
             if (showHint) {
                 Text(sh.halite.vault.RestoreHint.SENTENCE, style = MaterialTheme.typography.bodyMedium, color = Halite.colors.textMuted)
             }
@@ -1932,7 +1970,7 @@ private fun PassphraseField(value: String, onChange: (String) -> Unit, label: St
         label = { Text(label) },
         singleLine = true,
         isError = isError,
-        supportingText = supporting?.let { { Text(it) } },
+        supportingText = supporting?.let { { if (isError) FieldError(it) else Text(it) } },
         visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         trailingIcon = {
@@ -2105,14 +2143,30 @@ private fun SettingsScreen(vm: VaultHost, onBackup: () -> Unit, onRestore: () ->
     }
 }
 
-/** The app's open-source notices, read from its assets off the main thread. */
+/**
+ * The app's open-source notices, read from its assets off the main thread: null while reading,
+ * a failure if they can't be read (the screen then says so, without a reason: vault.md §8).
+ */
 @Composable
-private fun rememberNotices(): Notices? {
+private fun rememberNotices(): Result<Notices>? {
     val context = LocalContext.current
-    val notices by produceState<Notices?>(null) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { HaliteLicences.load(context) }
+    val notices by produceState<Result<Notices>?>(null) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { HaliteLicences.load(context) }
+                .onFailure { android.util.Log.w("HaliteVault", "Reading the licences failed", it) }
+        }
     }
     return notices
+}
+
+/** vault.md §8: the list or a text can't be read. */
+@Composable
+private fun LicencesNotShown(pad: PaddingValues) {
+    Text(
+        "The licences couldn't be shown.",
+        modifier = Modifier.padding(pad).padding(16.dp),
+        color = Halite.colors.textMuted,
+    )
 }
 
 /** Settings → About → Licences (vault.md): grouped by kind, each row "name · licence". */
@@ -2127,7 +2181,7 @@ private fun LicencesScreen(onOpen: (sh.halite.ui.licences.NoticeGroup) -> Unit, 
             navigationIcon = { IconButton(onClick = onBack) { Icon(HaliteIcons.ArrowLeft, "Back") } },
         )
     }) { pad ->
-        if (notices != null) LicencesList(notices, onOpen, contentPadding = pad)
+        notices?.onSuccess { LicencesList(it, onOpen, contentPadding = pad) }?.onFailure { LicencesNotShown(pad) }
     }
 }
 
@@ -2137,14 +2191,18 @@ private fun LicencesScreen(onOpen: (sh.halite.ui.licences.NoticeGroup) -> Unit, 
 private fun LicenceScreen(name: String, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val notices = rememberNotices()
-    val group = notices?.sections?.flatMap { it.groups }?.firstOrNull { it.name == name }
+    val loaded = notices?.getOrNull()
+    val group = loaded?.sections?.flatMap { it.groups }?.firstOrNull { it.name == name }
     Scaffold(topBar = {
         TopAppBar(
             title = { ScreenTitle(name) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(HaliteIcons.ArrowLeft, "Back") } },
         )
     }) { pad ->
-        if (notices != null && group != null) LicenceText(group, notices, contentPadding = pad)
+        when {
+            loaded != null && group != null -> LicenceText(group, loaded, contentPadding = pad)
+            notices != null -> LicencesNotShown(pad)
+        }
     }
 }
 

@@ -147,7 +147,8 @@ class AppModelTest {
         reminders: ReminderStore = FakeReminders(),
         clock: () -> Long = { 1_000_000L },
         prompter: Prompter = confirm,
-    ) = AppModel(store, guard, prompter, Dispatchers.Unconfined, clock, reminders)
+        log: (String, Throwable) -> Unit = { _, _ -> },
+    ) = AppModel(store, guard, prompter, Dispatchers.Unconfined, clock, reminders, log)
 
     @Test fun checkingABackupChangesNothingAndWipesThePassphrase() = runTest {
         val store = FakeStore()
@@ -232,6 +233,37 @@ class AppModelTest {
         m.lock()
         m.unlock()
         assertFalse(m.state.value.enrolmentChanged)
+    }
+
+    @Test fun anUnlockThatFailsSaysVaultsSentenceNeverTheSystemsText() = runTest {
+        // vault.md §2: the prompt failing (here a lockout) or the Keystore decrypting nothing.
+        val store = FakeStore()
+        val guard = FakeGuard()
+        var fail: Exception? = null
+        val logged = mutableListOf<Throwable>()
+        val m = model(store, guard, prompter = { cipher, _, _, _ -> fail?.let { throw it } ?: cipher }, log = { _, e -> logged += e })
+        m.setup()
+        m.lock()
+
+        fail = PromptFailedException(7, "Too many attempts. Try again later.")
+        m.unlock()
+        assertEquals(Phase.LOCKED, m.state.value.phase)
+        assertEquals(AppModel.UNLOCK_FAILED, m.state.value.status)
+        assertEquals("the details go to the log", listOf<Throwable>(fail!!), logged)
+
+        // Unlock again: the line goes as the prompt opens; a cancel then says nothing.
+        fail = CancelledException()
+        m.unlock()
+        assertNull(m.state.value.status)
+        assertEquals(1, logged.size)
+
+        // The key there but not the one that wrapped the vault's: the decrypt fails.
+        fail = null
+        guard.createKey()
+        m.unlock()
+        assertEquals(Phase.LOCKED, m.state.value.phase)
+        assertEquals(AppModel.UNLOCK_FAILED, m.state.value.status)
+        assertTrue(logged.last() is javax.crypto.AEADBadTagException)
     }
 
     @Test fun setupUnlockAndLock() = runTest {
@@ -325,6 +357,61 @@ class AppModelTest {
         assertTrue(m.onForeground())
         assertEquals(Phase.LOCKED, m.state.value.phase)
         assertTrue("the lock screen says why", m.state.value.lockedAfterAway)
+    }
+
+    @Test fun lockNowWaitsForUnlockUntilTheNextReturn() = runTest {
+        // vault.md §2: Lock now doesn't prompt; tapping Unlock or coming back to the app does.
+        var t = 0L
+        val m = model(FakeStore(), FakeGuard(), clock = { t })
+        m.setup()
+        m.lock()
+        assertEquals(Phase.LOCKED, m.state.value.phase)
+        assertTrue(m.state.value.lockedByHand)
+        m.onBackground()
+        t += 3_000
+        assertTrue("back in the app: prompt now", m.onForeground())
+        assertFalse(m.state.value.lockedByHand)
+        m.onBackground()
+        t += 3_000
+        assertFalse("then as after any lock: not again", m.onForeground())
+
+        m.unlock()
+        m.lock()
+        m.unlock()
+        assertEquals(Phase.UNLOCKED, m.state.value.phase)
+        assertFalse(m.state.value.lockedByHand)
+        m.onBackground()
+        t += AUTO_LOCK_AFTER_MS
+        assertTrue(m.onForeground())
+        assertFalse("the auto-lock prompts as before", m.state.value.lockedByHand)
+    }
+
+    @Test fun aSetupThatFailsSaysTheKeyLineNeverTheSystemsText() = runTest {
+        // vault.md §1: every failure but a cancel or no screen lock.
+        val guard = FakeGuard()
+        val logged = mutableListOf<Throwable>()
+        var fail: Exception? = PromptFailedException(7, "Too many attempts. Try again later.")
+        val m = model(FakeStore(), guard, prompter = { cipher, _, _, _ -> fail?.let { throw it } ?: cipher }, log = { _, e -> logged += e })
+        m.setup()
+        assertEquals(Phase.SETUP, m.state.value.phase)
+        assertEquals(AppModel.SETUP_FAILED, m.state.value.status)
+        assertEquals(1, logged.size)
+
+        fail = null
+        guard.availability = Availability.UNAVAILABLE
+        m.setup()
+        assertEquals(AppModel.SETUP_FAILED, m.state.value.status)
+
+        guard.availability = Availability.NO_SCREEN_LOCK
+        m.setup()
+        assertNull(m.state.value.status)
+        assertTrue(m.state.value.noScreenLock)
+        assertEquals("no screen lock isn't a failure to log", 2, logged.size)
+
+        guard.availability = Availability.READY
+        fail = CancelledException()
+        m.setup()
+        assertNull("a cancel says nothing", m.state.value.status)
     }
 
     @Test fun theReminderStateFollowsBackups() = runTest {
