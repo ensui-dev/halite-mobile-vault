@@ -3,6 +3,9 @@
 <!-- Merged with the generated Info.plist: the AutoFill extension point, codes only (vault.md §9a). -->
 <plist version="1.0">
 <dict>
+	<!-- Export compliance: exempt, the same answer as the app's. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>

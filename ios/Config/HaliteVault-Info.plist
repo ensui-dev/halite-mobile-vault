@@ -6,6 +6,9 @@
 	<!-- Settings › About's "Core 0.3.4" (Config/Base.xcconfig). -->
 	<key>HaliteCoreVersion</key>
 	<string>$(HALITE_CORE_VERSION)</string>
+	<!-- Export compliance: exempt, as answered in App Store Connect; uploads skip the question. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
